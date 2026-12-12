@@ -32,7 +32,7 @@ import {
   map,
   success,
 } from ${JSON.stringify(resultEntry)}
-import type { Result } from ${JSON.stringify(resultEntry)}
+import type { CollectGuard, Result } from ${JSON.stringify(resultEntry)}
 
 class Invalid extends Error {
   readonly code = 'invalid' as const
@@ -137,9 +137,9 @@ export function parseAll<T>(
 ) {
   return collect(raws.map(parse))
 }
-export function wrapped<P extends Record<string, unknown>>(
-  parts: P & Record<symbol, never>,
-) {
+export function wrapped<
+  P extends Record<string, unknown> & Record<symbol, never> & CollectGuard<P>,
+>(parts: P) {
   return collect(parts)
 }
 export function attemptedAnnotated(
@@ -308,7 +308,8 @@ describe('declaration emit for a consumer', { timeout: 30_000 }, () => {
         .filter((line) => !line.includes('export declare function parseAll'))
         .join('\n'),
     ).not.toContain('result/internal')
-    // The known exception (#120 item 12): a generic list names `ValueOf`.
+    // The known exception, kept as a non-goal (ADR 0001, #120): a generic
+    // list names `ValueOf`.
     expect(parseAll[0]).toContain('internal.js").ValueOf<')
     expect(parseAll[0]).toContain('.Failed<')
   })

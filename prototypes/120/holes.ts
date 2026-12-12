@@ -1,7 +1,11 @@
-/* PROTOTYPE #120 — the open fan-in type holes, one section per item, on the
-   library as it is on main. Every line typechecks as written
+/* PROTOTYPE #120 — the fan-in type holes, one section per item, as the owner
+   was shown them on main at 95ddeb0. Every line typechecks as written
    (`tsc -p prototypes/120`); a `@ts-expect-error` marks a line the compiler
-   refuses. Each section says what the type claims and what runs. */
+   refuses, and one marked "closed by #120" a hole the change closed in the
+   types. Items 3, 6 and 11 are also closed at run time: `attempt` and a
+   `build` throw a `TypeError` for a returned Promise or generator. Each
+   section says what the type claimed and what ran. The decisions are in
+   ADR 0001's 2026-12-13 amendment. */
 /* eslint-disable */
 import {
   attempt,
@@ -38,11 +42,13 @@ success(raw)
 // Typed Result<unknown, InvalidId>: the body returns a Failure of another
 // type, and isFailure narrows it to InvalidId.
 const item2 = (s: string): Result<unknown, InvalidId> =>
+  // @ts-expect-error - closed by #120, item 2
   attempt((take) => {
     take(id(s))
     return failure(new InvalidCount('x'))
   })
 // The same with explicit type arguments.
+// @ts-expect-error - closed by #120, item 2
 const item2b = attempt<Result<Id, InvalidCount>, InvalidId>((take) =>
   failure(new InvalidCount(take(id('a')))),
 )
@@ -60,11 +66,13 @@ attempt(function* () {
 const item3a = attempt(function* (take): IterableIterator<Id> {
   yield take(id('a'))
 })
+// @ts-expect-error - closed by #120, items 2 and 3
 const item3b = attempt<object>(function* () {
   yield 1
 })
 // tryCatch has no generator guard: its function body runs only on next(),
 // outside the try.
+// @ts-expect-error - closed by #120, item 3
 const item3c = tryCatch(function* () {
   yield 1
 })
@@ -73,6 +81,7 @@ const item3c = tryCatch(function* () {
 declare const pending: Promise<Result<Id, InvalidId>>
 // Typed Result<{ p: Promise<…> }, never>: always a Success, its Failure
 // never seen. map, tryCatch and build refuse a Promise.
+// @ts-expect-error - closed by #120, item 4
 const item4 = collect({ p: pending })
 
 // ── Item 5: a take part that may hold an Error ─────────────────────────────
@@ -85,7 +94,9 @@ const item5 = (): Result<Id, InvalidId> =>
 
 // ── Item 6: an async body or build widened to void, unknown or {} ──────────
 const widened: (take: Take<Error>) => unknown = async () => 1
+// @ts-expect-error - closed by #120, item 2
 const item6a = attempt(widened) // a Promise, returned as a Success
+// @ts-expect-error - closed by #120, item 2
 const item6b = attempt<unknown>(async () => 1)
 const item6c = tryCatch(widened as () => unknown)
 const asyncBuild: (parts: { readonly n: Count }) => unknown = async () => 1
@@ -112,6 +123,7 @@ const item8 = collect(branded)
 // ── Item 9: an Error-shaped object of parts, or member ─────────────────────
 // Typed never: the unboxed parts { name, message, level } fit Error, so the
 // Success arm drops out, while at run time it is a Success.
+// @ts-expect-error - closed by #120, item 9
 const item9a = collect({ name: 'n', message: 'm', level: 1 })
 // A member: author is typed never and added to the error union.
 declare const author: { name: string; message: string }
@@ -128,6 +140,7 @@ const item10b = collect(narrow)
 
 // ── Item 11: a generator build ─────────────────────────────────────────────
 // Accepted: collect's build has only the Promise guard.
+// @ts-expect-error - closed by #120, item 11
 const item11 = collect({ n: count(1) }, function* ({ n }) {
   yield n
 })

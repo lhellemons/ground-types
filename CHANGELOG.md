@@ -106,13 +106,29 @@ later is required.
   `test/declaration-emit/result.test.ts`, which also pins each spread and rest
   case as failing and each workaround as emitting.
 - Add `collect` and `attempt` to `/result`, with the types `Collected`,
-  `Failed`, `Take`, `Parts` and `NotAGenerator`: fan-in over unboxed
-  Results. `collect(parts)` returns the first Failure among the parts, or
-  the parts unboxed; `collect(parts, build)` runs `build` on the unboxed
-  parts when none failed; `attempt((take) => …)` runs a body whose `take`
-  unboxes a part or leaves the `attempt` with the part's Failure. Nothing
-  that exists changes. Limits and open type questions: see the docblocks and
-  #120.
+  `Failed`, `Take`, `Parts`, `NotAGenerator`, `CollectGuard` and
+  `AttemptGuard`: fan-in over unboxed Results. `collect(parts)` returns the
+  first Failure among the parts, or the parts unboxed; `collect(parts, build)`
+  runs `build` on the unboxed parts when none failed; `attempt((take) => …)`
+  runs a body whose `take` unboxes a part or leaves the `attempt` with the
+  part's Failure. Limits: see the docblocks and ADR 0001 (#120).
+  - A plain part whose type may hold an `Error` (`unknown`, `object`, `{}`,
+    an index signature) adds `Error` to `collect`'s error type.
+  - `collect` refuses, in the types, a Promise or other thenable part, and
+    parts whose unboxed value fits `Error` (`{ name, message, … }`); its
+    `build` refuses a generator function and a return type that is only an
+    `Error`. A non-tuple list, a branded list and an `Array` subclass among
+    them, reads as `readonly V[]`.
+  - `attempt` refuses, in the types, a body whose value may be an `Error`
+    (`unknown`, `object`, a `Result`): `take()` each part instead.
+  - At run time, `attempt` and `collect`'s `build` throw a `TypeError`
+    when they get back a thenable or a generator object, whatever the type
+    says.
+  - A generic function over either repeats its guard:
+    `<P extends Parts & CollectGuard<P>>`, `<T extends AttemptGuard<T>>`.
+- **Breaking:** `tryCatch` refuses, in the types, a generator function
+  (`tryCatch(function* () { … })`): its body would run on the first
+  `next()`, outside the `try`.
 - **Breaking:** TypeScript 5.4 or later is required, for `NoInfer` on the
   phantom position of `success` and `failure`.
 - **Breaking:** `success` rejects, at any site and with or without type

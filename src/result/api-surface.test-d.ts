@@ -5,6 +5,8 @@ import { definePrimitiveValueObject } from '../value-object/index.js'
 import type { Branded } from '../brand/index.js'
 import { describe, expectTypeOf, it } from 'vitest'
 import type {
+  AttemptGuard,
+  CollectGuard,
   Collected,
   Failed,
   Failure,
@@ -178,12 +180,27 @@ describe('fan-in type exports', () => {
       Failed<{ a: Result<number, FailA>; b: Result<string, FailB> }>
     >().toEqualTypeOf<FailA | FailB>()
     expectTypeOf<Failed<{ a: number }>>().toEqualTypeOf<never>()
+    expectTypeOf<Failed<{ a: unknown }>>().toEqualTypeOf<Error>()
   })
 
-  it('NotAGenerator names the fix for a body that returns a generator', () => {
+  it('CollectGuard is unknown for parts collect accepts, and names the fix otherwise', () => {
+    expectTypeOf<CollectGuard<{ a: Result<number, FailA> }>>().toBeUnknown()
+    expectTypeOf<
+      CollectGuard<{ a: Promise<number> }>
+    >().toEqualTypeOf<'A part is a Promise (or thenable) — resolve it first with promise/resultify or call/resultify, then compose with .then()'>()
+  })
+
+  it('AttemptGuard is unknown for a plain value, and names the fix for one that may be an Error', () => {
+    expectTypeOf<AttemptGuard<number>>().toBeUnknown()
+    expectTypeOf<
+      AttemptGuard<unknown>
+    >().toEqualTypeOf<'This body may return an Error, which attempt cannot tell from its own Failure — take() each part and return a plain value'>()
+  })
+
+  it('NotAGenerator names the fix for a callback that returns a generator', () => {
     expectTypeOf<
       NotAGenerator<Generator<number, void, undefined>>
-    >().toEqualTypeOf<'This body returns a generator — attempt runs its body to completion, so write a plain function'>()
+    >().toEqualTypeOf<'This callback returns a generator — its body would run later, outside this call, so write a plain function'>()
     expectTypeOf<NotAGenerator<number[]>>().toEqualTypeOf<unknown>()
   })
 
