@@ -1533,12 +1533,15 @@ not say which part an error came from.
 - It can carry the shape of `collect`: the same parts, guards and `build`,
   with `Failures<E>` in place of the error union. With no part that can fail
   there is no `Failures` in the type.
-- The measured one leaves out two things that `collect` has. Its `build` is
-  not held to `NotOnlyAnError`, which `/result` does not export:
+- The measured one leaves out some of what `collect` has. Its `build` is not
+  held to `NotOnlyAnError`, which `/result` does not export:
   `collectAll({ a: 1 }, () => new Error('build'))` compiles, where the same
-  call to `collect` is a type error (TS2322). And it reads a list with
-  `forEach`, which also visits an index inherited from the list's prototype,
-  where `collect` reads the list's own indices only.
+  call to `collect` is a type error (TS2322). It reads a list with `forEach`,
+  which also visits an index inherited from the list's prototype, where
+  `collect` reads the list's own indices only. And it has none of `collect`'s
+  run-time checks: `collect` throws a `TypeError` for parts that are no object,
+  for a `build` argument that is no function, and when `build` returns a
+  thenable or a generator object that is no `Error`.
 - **Nested or flat was not put to the owner**, since nothing ships, and
   neither was what DTO an aggregate of Domain Errors has. Nested, a
   caller has to recurse: `errors.map((error) => error.dto)` does not compile
