@@ -561,7 +561,7 @@ describe('inference', () => {
       BestEffort<readonly number[], string>
     >()
   })
-  it('a list of Results filtered with isSuccess and isFailure is a BestEffort of the valid elements; a list of two Result types is refused', () => {
+  it('a list of Results filtered with isSuccess and isFailure is a BestEffort of the valid elements; a list of two unrelated Result types is refused', () => {
     class Bad extends Error {
       readonly kind = 'bad' as const
     }

@@ -22,8 +22,9 @@ import type { ErrorOf, ValueOf } from '../../src/result/internal.js'
 
 type Key = string | number
 
-/* The members as `collect` reads them: a list by its own indices, an object
-   by its own string keys. */
+/* The members of the parts: a list as `forEach` visits it, an index inherited
+   from its prototype included (`collect` reads own indices only), an object by
+   its own string keys. */
 function members(parts: object): [Key, unknown][] {
   if (Array.isArray(parts)) {
     const found: [Key, unknown][] = []
