@@ -597,6 +597,54 @@ describe('collect', () => {
     >()
   })
 
+  it('a declared member does not resolve in code generic in the keys', () => {
+    type IdResult = Result<Id, InvalidId>
+    const intersected = <K extends string>(
+      r: Record<K, IdResult> & { id: IdResult },
+    ) =>
+      collect(r, (x) => {
+        // @ts-expect-error - Collected of an unresolved type has no `id`
+        void x.id
+        return 0
+      })
+    const inKeys = <K extends string>(r: Record<K | 'id', IdResult>) =>
+      collect(r, (x) => {
+        // @ts-expect-error - nor here
+        void x.id
+        return 0
+      })
+    const guarded = <P extends Parts & { id: IdResult } & PartsGuard<P>>(
+      r: P,
+    ) =>
+      collect(r, (x) => {
+        // @ts-expect-error - nor with the guard a generic function repeats
+        void x.id
+        return 0
+      })
+    void [intersected, inKeys, guarded]
+  })
+
+  it('a cast in the build, or a constraint without Parts, reads that member in generic code', () => {
+    type IdResult = Result<Id, InvalidId>
+    const cast = <K extends string>(r: Record<K | 'id', IdResult>) =>
+      collect(r, (x) => (x as { readonly id: Id }).id)
+    const castIntersected = <K extends string>(
+      r: Record<K, IdResult> & { id: IdResult },
+    ) => collect(r, (x) => (x as { readonly id: Id }).id)
+    const castGuarded = <P extends Parts & { id: IdResult } & PartsGuard<P>>(
+      r: P,
+    ) => collect(r, (x) => (x as { readonly id: Id }).id)
+    const withoutParts = <P extends { id: IdResult } & PartsGuard<P>>(r: P) =>
+      collect(r, (x): Id => x.id)
+    const parts = { id: id('a') }
+    expectTypeOf(cast(parts)).toEqualTypeOf<IdResult>()
+    expectTypeOf(castIntersected(parts)).toEqualTypeOf<IdResult>()
+    expectTypeOf(castGuarded(parts)).toEqualTypeOf<IdResult>()
+    expectTypeOf(withoutParts(parts)).toEqualTypeOf<IdResult>()
+    // @ts-expect-error - the guard still refuses a Promise part
+    void withoutParts({ id: id('a'), saved: pending })
+  })
+
   it('a generic function that does not repeat the guard judges no parts', () => {
     const open = <P extends Parts>(parts: P) => collect(parts)
     void open({ p: pending })

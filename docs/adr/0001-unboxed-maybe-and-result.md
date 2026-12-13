@@ -1379,8 +1379,9 @@ Tightened:
   a derived Promise, so attaching it always would report a rejection that
   the Promise's holder handles. That still happens to a Promise refused by
   an `attempt` whose `take` has met a Failure, when it rejects with
-  something else. A native Promise whose `constructor` read throws takes no
-  handler, so its leave is reported as unhandled. Another thenable is left
+  something else. A native Promise to which no handler can be attached, for
+  example one whose `constructor` read throws, keeps its rejection, so its
+  leave is reported as unhandled. Another thenable is left
   alone, as calling its `then` runs caller code, and so is a `build`'s
   Promise.
 - **The leave of an enclosing `attempt`.** An async `build`, or an inner
@@ -1451,6 +1452,14 @@ Costs, measured in the suite:
   `AttemptGuard`; the consumer declaration-emit test's `wrapped` does, and
   still emits. One that does not repeat it still compiles, over an
   unresolved type of parts, and then nothing judges its callers' parts.
+- In code generic in the keys, a declared member of the parts does not
+  resolve in the `build`: in a function generic in `<K extends string>`, over
+  `Record<K, R> & { id: R }` or `Record<K | 'id', R>`, `(x) => x.id` does not
+  compile, and neither does it for
+  `<P extends Parts & { id: R } & PartsGuard<P>>`. `Collected` of an
+  unresolved type of parts has the list branch of item 8 among its branches,
+  and that one has no `id`. The ways out are a cast inside the `build`, and
+  `<P extends { id: R } & PartsGuard<P>>`, without `Parts`.
 - `attempt<unknown>`, a body typed as returning `unknown`
   (`JSON.parse(raw) as unknown`), a body that returns a `Result`, and one
   that returns a dictionary, an all-optional object or a type a plain

@@ -206,6 +206,118 @@ describe('a take that outlives its attempt', () => {
   })
 })
 
+/* A refused value on which attaching the handler throws. */
+const unattachable = {
+  'a generator': () => (function* () {})(),
+  'a thenable': () => ({ then: () => undefined }),
+  'a Promise whose constructor getter throws': () =>
+    Object.defineProperty(new Promise(() => undefined), 'constructor', {
+      get() {
+        throw new Error('constructor')
+      },
+    }),
+}
+
+const thrownBy = (run) => {
+  try {
+    run()
+  } catch (thrown) {
+    return thrown
+  }
+  throw new Error('nothing was thrown')
+}
+
+describe.each(Object.entries(unattachable))(
+  'a refused value that takes no handler: %s',
+  (_name, make) => {
+    it('leaves a later take of a Failure to throw its leave', () => {
+      let kept
+      expect(() =>
+        attempt((take) => {
+          kept = take
+          return make()
+        }),
+      ).toThrow(TypeError)
+      expect(isLeave(thrownBy(() => kept(bad)))).toBe(true)
+    })
+
+    it('leaves attempt to throw its own TypeError after a swallowed leave', () => {
+      expect(() =>
+        attempt((take) => {
+          swallow(take)
+          return make()
+        }),
+      ).toThrow('attempt requires its body to return a plain value')
+    })
+  },
+)
+
+describe('a native Promise to which no handler can be attached', () => {
+  /** A subclass whose constructor does not pass on the executor. */
+  class Sealed extends Promise {
+    constructor() {
+      let rejectIt
+      super((_, reject) => {
+        rejectIt = reject
+      })
+      this.reject = rejectIt
+    }
+  }
+
+  const native = () => {
+    let reject
+    const promise = new Promise((_, rejectIt) => {
+      reject = rejectIt
+    })
+    return { promise, reject }
+  }
+
+  it.each([
+    [
+      'its constructor is no object',
+      () => {
+        const made = native()
+        made.promise.constructor = 1
+        return made
+      },
+    ],
+    [
+      'its species getter throws',
+      () => {
+        const made = native()
+        made.promise.constructor = {
+          get [Symbol.species]() {
+            throw new Error('species')
+          },
+        }
+        return made
+      },
+    ],
+    [
+      'its subclass constructor does not pass on the executor',
+      () => {
+        const promise = new Sealed()
+        return { promise, reject: promise.reject }
+      },
+    ],
+  ])(
+    'has its rejection with the attempt own leave reported: %s',
+    async (_name, make) => {
+      const { promise, reject } = make()
+      let kept
+      expect(() =>
+        attempt((take) => {
+          kept = take
+          return promise
+        }),
+      ).toThrow(TypeError)
+      reject(thrownBy(() => kept(bad)))
+      await settle()
+      expect(unhandled.map(isLeave)).toEqual([true])
+    },
+  )
+})
+
 describe('the rejection of a Promise that collect refused from its build', () => {
   it('with the leave of an enclosing attempt is reported', async () => {
     expect(() =>

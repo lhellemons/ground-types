@@ -1023,8 +1023,14 @@ export type Parts =
  * members mapped, its methods included, not as a tuple. In code generic in a
  * part's value type, the unboxed value of that part does not resolve:
  * `function all<V>(rs: Result<V, InvalidId>[]): Result<readonly V[], InvalidId>
- * { return collect(rs) }` does not compile, and generic code casts. See
- * {@link Failed} for the error type.
+ * { return collect(rs) }` does not compile, and generic code casts. Nor does
+ * a declared member resolve in code generic in the keys: in a function
+ * generic in `<K extends string>`, over `Record<K, R> & { id: R }` or
+ * `Record<K | 'id', R>`, the parameter of the `build` in
+ * `collect(r, (x) => x.id)` has no `id`, and neither does it for
+ * `<P extends Parts & { id: R } & PartsGuard<P>>`. These compile: a cast
+ * inside the `build`, and `<P extends { id: R } & PartsGuard<P>>`, without
+ * `Parts`. See {@link Failed} for the error type.
  */
 export type Collected<P> = P extends readonly unknown[]
   ? IsTuple<P> extends true
@@ -1087,16 +1093,16 @@ type DeclaredErrors<P> = {
 
 /* A part's error type: its `Failure` arms through `ErrorOf`, and `Error`
    when its plain arms (those that are neither an `Error` nor a marked
-   `Success`) may hold an `Error`. */
+   `Success`) may hold an `Error`. No branch is a union at the top level of
+   the alias, so hovers and errors name the error classes, not `PartError`. */
 type PartError<M> =
-  | ErrorOf<M>
-  | (IsAny<M> extends true
-      ? never
-      : [PlainArms<M>] extends [never]
-        ? never
-        : unknown extends NotPossiblyAnError<PlainArms<M>>
-          ? never
-          : Error)
+  IsAny<M> extends true
+    ? ErrorOf<M>
+    : [PlainArms<M>] extends [never]
+      ? ErrorOf<M>
+      : unknown extends NotPossiblyAnError<PlainArms<M>>
+        ? ErrorOf<M>
+        : ErrorOf<M> | Error
 
 /* The arms of `M` that are neither an `Error` nor a marked `Success`. */
 type PlainArms<M> =
@@ -1544,13 +1550,13 @@ function dropOwnLeave(value: unknown, owner: object): void {
  * neither, and a `take` in it runs after `attempt` has returned.
  *
  * The refused Promise is not awaited. When it is a native Promise, its
- * rejection with this `attempt`'s leave is dropped, unless reading the
- * Promise's `constructor` throws. Any other rejection is
- * left to whoever holds the Promise, and goes unhandled when nobody handles
- * it: for example, the leave of an enclosing `attempt` whose `take` an async
- * body calls. When this `attempt`'s `take` has met a Failure and the Promise
- * rejects with something else, that rejection is reported as unhandled even
- * if its holder handles it.
+ * rejection with this `attempt`'s leave is dropped, unless no handler can be
+ * attached to it, for example when reading the Promise's `constructor`
+ * throws. Any other rejection is left to whoever holds the Promise, and goes
+ * unhandled when nobody handles it: for example, the leave of an enclosing
+ * `attempt` whose `take` an async body calls. When this `attempt`'s `take`
+ * has met a Failure and the Promise rejects with something else, that
+ * rejection is reported as unhandled even if its holder handles it.
  *
  * `collect` is the declarative counterpart.
  */
