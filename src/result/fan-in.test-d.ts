@@ -14,6 +14,7 @@ import type {
   NotAGenerator,
   NotAPromise,
   Parts,
+  PartsGuard,
   Result,
   Take,
 } from './index.js'
@@ -127,6 +128,10 @@ declare const errorShapedOrId:
 declare const idOrCount:
   { id: Result<Id, InvalidId> } | { n: Result<Count, InvalidCount> }
 declare const allOptional: { nick?: string }
+declare const bySymbol: Record<symbol, unknown>
+declare const byAnyKey: Record<PropertyKey, unknown>
+declare const markedBySymbol: Result<Record<symbol, unknown>, InvalidId>
+declare const markedByAnyKey: Result<Record<PropertyKey, unknown>, InvalidId>
 declare const messageOnly: { message: string }
 declare const brandedPair: Branded<
   [Result<Id, InvalidId>, Result<Count, InvalidCount>],
@@ -499,15 +504,65 @@ describe('collect', () => {
   it('refuses a union of parts with an arm whose unboxed value fits Error', () => {
     // @ts-expect-error - the first arm unboxed fits Error
     collect(errorShapedOrId)
-    // @ts-expect-error - with a build too
-    collect(errorShapedOrId, () => 1)
-    // @ts-expect-error - with a build and no other arm
-    collect({ name: 'n', message: 'm' }, () => 1)
     expectTypeOf(collect(idOrCount)).toEqualTypeOf<
       Result<
         { readonly id: Id } | { readonly n: Count },
         InvalidId | InvalidCount
       >
+    >()
+  })
+
+  it('accepts, with a build, parts whose unboxed value fits Error: the Success is what build returns', () => {
+    const notice = collect(
+      { name: nameOf('a'), message: nameOf('b') },
+      ({ name, message }) => [name, message],
+    )
+    expectTypeOf(notice).toEqualTypeOf<Result<string[], InvalidName>>()
+    expectTypeOf(collect({ name: 'n', message: 'm' }, () => 1)).toEqualTypeOf<
+      Result<number, never>
+    >()
+    expectTypeOf(collect(errorShapedOrId, () => 1)).toEqualTypeOf<
+      Result<number, InvalidId>
+    >()
+    expectTypeOf<PartsGuard<{ name: string; message: string }>>().toBeUnknown()
+    // @ts-expect-error - a Promise member is still refused
+    collect({ name: 'n', message: 'm', saved: pending }, () => 1)
+    // @ts-expect-error - and a build's own value may not fit Error as a whole
+    collect({ name: nameOf('a'), message: nameOf('b') }, (parts) => parts)
+  })
+
+  it('a generic function over collect with a build repeats its constraint, Parts and PartsGuard', () => {
+    const countKeys = <P extends Parts & PartsGuard<P>>(parts: P) =>
+      collect(parts, (all) => Object.keys(all).length)
+    void countKeys({ name: nameOf('a'), message: nameOf('b') })
+    // @ts-expect-error - a Promise part
+    void countKeys({ p: pending })
+  })
+
+  it('a plain member with a symbol index signature adds Error, and a marked Success with one adds nothing', () => {
+    expectTypeOf(collect({ x: bySymbol })).toEqualTypeOf<
+      Result<{ readonly x: Record<symbol, unknown> }, Error>
+    >()
+    expectTypeOf(collect({ x: byAnyKey })).toEqualTypeOf<
+      Result<{ readonly x: Record<PropertyKey, unknown> }, Error>
+    >()
+    expectTypeOf(collect([id('a'), bySymbol])).toEqualTypeOf<
+      Result<readonly [Id, Record<symbol, unknown>], InvalidId | Error>
+    >()
+    expectTypeOf(collect([byAnyKey].slice())).toEqualTypeOf<
+      Result<readonly Record<PropertyKey, unknown>[], Error>
+    >()
+    expectTypeOf(collect({ id: id('a'), x: bySymbol }, () => 1)).toEqualTypeOf<
+      Result<number, InvalidId | Error>
+    >()
+    expectTypeOf(collect({ x: byAnyKey }, () => 1)).toEqualTypeOf<
+      Result<number, Error>
+    >()
+    expectTypeOf(collect({ x: markedBySymbol }, () => 1)).toEqualTypeOf<
+      Result<number, InvalidId>
+    >()
+    expectTypeOf(collect({ x: markedByAnyKey }, () => 1)).toEqualTypeOf<
+      Result<number, InvalidId>
     >()
   })
 
@@ -990,7 +1045,7 @@ describe('attempt', () => {
     attempt((take) => JSON.parse(take(id('a'))) as unknown)
     expectTypeOf<
       AttemptGuard<unknown>
-    >().toEqualTypeOf<'This body may return an Error, which attempt cannot tell from its own Failure — take() each part, and return a type no Error fits (not unknown or a dictionary, but for example a Map or an object with a required member Error lacks)'>()
+    >().toEqualTypeOf<'This body may return an Error, which attempt cannot tell from its own Failure — take() each part, and return a type no Error fits (not unknown, a dictionary, an all-optional object or { message: string }, but for example a Map or an object with a required member Error lacks), or use collect with a build'>()
     expectTypeOf<AttemptGuard<number>>().toBeUnknown()
   })
 

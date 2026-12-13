@@ -1,5 +1,6 @@
 import process from 'node:process'
 import { setTimeout } from 'node:timers'
+import { setFlagsFromString } from 'node:v8'
 import { runInNewContext } from 'node:vm'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { attempt, collect, failure } from './index.js'
@@ -133,6 +134,75 @@ describe('the rejection of a Promise that attempt refused', () => {
     expect(() => run(swallow)).toThrow(TypeError)
     await settle()
     expect(unhandled.map(isLeave)).toEqual([true, true])
+  })
+})
+
+describe('a take that outlives its attempt', () => {
+  it('attaches one handler when a constructor getter of the refused Promise calls it again', async () => {
+    const bug = new Error('bug')
+    let kept
+    let reject
+    const promise = new Promise((_, rejectIt) => {
+      reject = rejectIt
+    })
+    expect(() =>
+      attempt((take) => {
+        kept = take
+        return promise
+      }),
+    ).toThrow(TypeError)
+    let reads = 0
+    Object.defineProperty(promise, 'constructor', {
+      get() {
+        reads += 1
+        if (reads === 1) swallow(kept)
+        return Promise
+      },
+    })
+    swallow(kept)
+    expect(reads).toBe(1)
+    reject(bug)
+    await settle()
+    expect(unhandled).toEqual([bug])
+  })
+
+  it('does not keep the refused value alive, and still drops a late leave after a collection', async () => {
+    setFlagsFromString('--expose-gc')
+    const gc = runInNewContext('gc')
+    const kept = []
+    const refuse = (make) => {
+      const value = make()
+      expect(() =>
+        attempt((take) => {
+          kept.push(take)
+          return value
+        }),
+      ).toThrow(TypeError)
+      return new WeakRef(value)
+    }
+    const refs = [
+      refuse(() => Promise.resolve({})),
+      refuse(() => (function* () {})()),
+      refuse(() => ({ then: () => undefined })),
+    ]
+    expect(() =>
+      attempt(async (take) => {
+        await settle()
+        take(bad)
+      }),
+    ).toThrow(TypeError)
+    // A WeakRef target stays live until the end of the current job.
+    await later()
+    gc()
+    expect(refs.map((ref) => ref.deref())).toEqual([
+      undefined,
+      undefined,
+      undefined,
+    ])
+    expect(kept).toHaveLength(3)
+    await settle()
+    await settle()
+    expect(unhandled).toEqual([])
   })
 })
 

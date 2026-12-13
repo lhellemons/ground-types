@@ -106,7 +106,7 @@ later is required.
   `test/declaration-emit/result.test.ts`, which also pins each spread and rest
   case as failing and each workaround as emitting.
 - Add `collect` and `attempt` to `/result`, with the types `Collected`,
-  `Failed`, `Take`, `Parts`, `NotAGenerator`, `CollectGuard` and
+  `Failed`, `Take`, `Parts`, `NotAGenerator`, `CollectGuard`, `PartsGuard` and
   `AttemptGuard`: fan-in over unboxed Results. `collect(parts)` returns the
   first Failure among the parts, or the parts unboxed; `collect(parts, build)`
   runs `build` on the unboxed parts when none failed; `attempt((take) => …)`
@@ -117,10 +117,10 @@ later is required.
     fits, such as `{ message: string }`) adds `Error` to `collect`'s error
     type.
   - `collect` refuses, in the types, a Promise or other thenable part, and
-    parts whose unboxed value fits `Error` (`{ name, message, … }`); its
-    `build` refuses a generator function and a return type that is only an
-    `Error`. A non-tuple list, a branded list and an `Array` subclass among
-    them, reads as `readonly V[]`.
+    `collect(parts)`, without a `build`, parts whose unboxed value fits
+    `Error` (`{ name, message, … }`). Its `build` refuses a generator function
+    and a return type that is only an `Error`. A non-tuple list, a branded list
+    and an `Array` subclass among them, reads as `readonly V[]`.
   - `attempt` refuses, in the types, a body whose value may be an `Error`
     (`unknown`, `object`, a `Result`): `take()` each part instead. That
     includes a dictionary (`Record<string, Id>`, `Object.fromEntries(…)`), an
@@ -132,7 +132,9 @@ later is required.
     says. `attempt` drops a refused native Promise's rejection with its own
     leave; an enclosing `attempt`'s leave stays an unhandled rejection.
   - A generic function over either repeats its guard:
-    `<P extends Parts & CollectGuard<P>>`, `<T extends AttemptGuard<T>>`.
+    `<P extends Parts & CollectGuard<P>>` over `collect(parts)`,
+    `<P extends Parts & PartsGuard<P>>` over `collect(parts, build)`,
+    `<T extends AttemptGuard<T>>` over `attempt`.
 - **Breaking:** `tryCatch` refuses, in the types, a function whose return
   type is, or is shaped like, a generator (`tryCatch(function* () { … })`,
   `tryCatch(() => gen())`, and under lib ES2022 one that returns an iterator

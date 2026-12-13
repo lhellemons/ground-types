@@ -7,6 +7,7 @@ import { describe, expectTypeOf, it } from 'vitest'
 import type {
   AttemptGuard,
   CollectGuard,
+  PartsGuard,
   Collected,
   Failed,
   Failure,
@@ -190,11 +191,21 @@ describe('fan-in type exports', () => {
     >().toEqualTypeOf<'A part is a Promise (or thenable) — resolve it first with promise/resultify or call/resultify, then compose with .then()'>()
   })
 
+  it('PartsGuard names the fix for a Promise part, and is unknown for parts that only CollectGuard refuses', () => {
+    expectTypeOf<
+      PartsGuard<{ a: Promise<number> }>
+    >().toEqualTypeOf<'A part is a Promise (or thenable) — resolve it first with promise/resultify or call/resultify, then compose with .then()'>()
+    expectTypeOf<PartsGuard<{ name: string; message: string }>>().toBeUnknown()
+    expectTypeOf<
+      CollectGuard<{ name: string; message: string }>
+    >().toEqualTypeOf<'These parts unboxed fit Error, so their Success could not be told from a Failure — see docs/adr/0001-unboxed-maybe-and-result.md'>()
+  })
+
   it('AttemptGuard is unknown for a plain value, and names the fix for one that may be an Error', () => {
     expectTypeOf<AttemptGuard<number>>().toBeUnknown()
     expectTypeOf<
       AttemptGuard<unknown>
-    >().toEqualTypeOf<'This body may return an Error, which attempt cannot tell from its own Failure — take() each part, and return a type no Error fits (not unknown or a dictionary, but for example a Map or an object with a required member Error lacks)'>()
+    >().toEqualTypeOf<'This body may return an Error, which attempt cannot tell from its own Failure — take() each part, and return a type no Error fits (not unknown, a dictionary, an all-optional object or { message: string }, but for example a Map or an object with a required member Error lacks), or use collect with a build'>()
   })
 
   it('NotAGenerator names the fix for a callback that returns a generator', () => {

@@ -801,7 +801,8 @@ E>>(part: R) => ValueOf<R>`; **Update, 2026-11-16:** the shipped
 extends Error {}`, a Result of any error type is accepted, while under
   `E = NotFound`, where `class NotFound extends Error { override readonly
 name = 'NotFound' }`, a Result whose error is `InvalidCount` is rejected
-  (open, #120 item 5; fan-in type tests)). So a typed union at
+  (open, #120 item 5; fan-in type tests; **Update, 2026-12-13:** a
+  documented non-goal, see the amendment below (#120))). So a typed union at
   the boundary is the annotation's, written by hand; under slider's own
   `Result<X, Error>` annotation `E` is `Error`, no better than today. An explicit
   `attempt<T, E>` serves where there is no annotation. A factory's own
@@ -814,16 +815,19 @@ name = 'NotFound' }`, a Result whose error is `InvalidCount` is rejected
   whatever it returns, its own Failure or even a Success, and one that
   rethrows it, as `catchOnly` or a class list does, lets it through; an
   `async` body compiles, as a Result of a Promise whose rejection is the
-  token: an async function turns any throw into a rejection, a `take`
-  before its first `await` included, and a `take` after it runs once the
-  `attempt` has returned; and a plain `return failure(…)` in the
-  body lands in `T`, with `E` still `Error`, where under an annotation it
-  is a type error (**Update, 2026-11-16:** not under every annotation: with
-  a value type that the returned Failure fits, such as `unknown`, it
-  compiles; #120 item 2). The guards and docblocks for these are #115's.
-  **Update, 2026-11-16:** shipped by #115; see the amendment below (#115)
-  for the generator guard and the `attempt` docblock for the async guard
-  (gaps: #120 items 3 and 6).
+  token (**Update, 2026-12-13:** refused in the types, and at run time with
+  a `TypeError`; see the amendment below (#120)): an async function turns
+  any throw into a rejection, a `take` before its first `await` included,
+  and a `take` after it runs once the `attempt` has returned; and a plain
+  `return failure(…)` in the body lands in `T`, with `E` still `Error`,
+  where under an annotation it is a type error (**Update, 2026-11-16:** not
+  under every annotation: with a value type that the returned Failure fits,
+  such as `unknown`, it compiles; #120 item 2; **Update, 2026-12-13:**
+  refused now, see the amendment below (#120)). The guards and docblocks for
+  these are #115's. **Update, 2026-11-16:** shipped by #115; see the
+  amendment below (#115) for the generator guard and the `attempt` docblock
+  for the async guard (gaps: #120 items 3 and 6; **Update, 2026-12-13:**
+  closed at run time, see the amendment below (#120)).
 
 The third candidate, `gen`/`yield* take` (generator do-notation), infers
 the exact union with no annotation and catches nothing, but a `yield*`
@@ -1323,12 +1327,11 @@ Tightened:
 - **1. A plain part that may hold an Error.** `Failed` gives `Error` for a
   plain part (not a `Result` arm) whose type `success` would refuse, by
   `NotPossiblyAnError`'s tests: `unknown`, `object`, `{}`, an
-  index-signature type, an all-optional object, a type a plain `Error` fits
-  (`{ message: string }`).
+  index-signature type (one over symbols too), an all-optional object, a
+  type a plain `Error` fits (`{ message: string }`).
   `collect({ id, x: unknownValue })` is `Result<…, InvalidId | Error>`.
-  A primitive, a nullish value, `void` and an object type with a required
-  member an `Error` lacks add nothing, and neither does a `Result` part, whatever its
-  value type.
+  A primitive, a nullish value, `void` and an object type with a required member an `Error` lacks
+  add nothing, and neither does a `Result` part, whatever its value type.
 - **2. An `attempt` body whose value may be an Error.** `attempt`'s `T` is
   guarded by `AttemptGuard`: `NotAPromise`, `NotAGenerator`, and
   `NotPossiblyAnError`'s tests with a message naming `take`. A body that
@@ -1344,34 +1347,40 @@ Tightened:
   dictionary of parts itself, or a `build` that returns such a type, which
   `collect` accepts.
 - **4. A Promise part.** `collect` refuses a part that is a Promise or
-  another thenable, in an object of parts, a tuple or a list, through
-  `CollectGuard`, with `NotAPromise`'s fix. Each member is judged on its
-  own, so an `unknown` or `any` sibling hides no Promise; a member that is
-  itself typed `unknown` or `any` is not judged.
-- **9. An Error-shaped object of parts.** `CollectGuard` refuses parts
-  whose unboxed value, their `Collected` type, fits `Error`
-  (`collect({ name: 'n', message: 'm', level: 1 })`), as `success` and
-  `map` refuse such a value, and each arm of a union of parts on its own.
-  A `build` whose return type fits `Error` as a
-  whole is refused with `map`'s message, an always-failing `build`
-  (`() => failure(…)`) included; one typed `never` (it always throws) or
-  `any` is not.
+  another thenable, in an object of parts, a tuple or a list, with or
+  without a `build`, through `PartsGuard`, with `NotAPromise`'s fix. Each
+  member is judged on its own, so an `unknown` or `any` sibling hides no
+  Promise; a member that is itself typed `unknown` or `any` is not judged.
+- **9. An Error-shaped object of parts.** `collect(parts)`, without a
+  `build`, refuses through `CollectGuard` parts whose unboxed value, their
+  `Collected` type, fits `Error`
+  (`collect({ name: 'n', message: 'm', level: 1 })`), as `success` and `map`
+  refuse such a value, and each arm of a union of parts on its own. `collect(parts, build)` accepts them: the
+  unboxed parts only reach the `build`, and the Success is what it returns.
+  The hole the owner ruled on, a Success typed `never`, exists only without
+  a `build`; the review of this change scoped the refusal so. A `build`
+  whose return type fits `Error` as a whole is refused with `map`'s message,
+  an always-failing `build` (`() => failure(…)`) included; one typed `never`
+  (it always throws) or `any` is not.
 - **3, 6 and 11, at run time.** `attempt` and `collect`'s `build` throw a
   `TypeError` when the value they get back is a thenable (an object or
   function with a callable `then`) or a generator object, sync or async
   (by `Object.prototype.toString`, so a generator of another realm counts
   too), whatever the type says: an `async` body typed as returning `void`,
   `attempt<any>(async …)`, a `function*` annotated as returning an
-  iterator. A read that throws counts as neither, and so does an `Error`,
-  which is a Failure. A lazy iterator, hand-written or a built-in iterator
-  helper, stays open. On a follow-up question, the owner chose what
-  happens to a refused native Promise: `attempt` drops its rejection with
-  its own leave token and nothing else. It attaches the handler for that,
-  which rethrows any other reason, only once its own `take` has met a
-  Failure: the rethrow comes from a derived Promise, so attaching it always
-  would report a rejection that the Promise's holder handles. That still
-  happens to a Promise refused by an `attempt` whose `take` has met a
-  Failure, when it rejects with something else. Another thenable is left
+  iterator. A read of `then` or of the tag that throws counts as neither,
+  and so does an `Error`, which is a Failure; a value whose prototype cannot
+  be read counts as no `Error`, so one with a `then` is refused. A lazy
+  iterator, hand-written or a built-in iterator helper, stays open. On a
+  follow-up question, the owner chose what happens to a refused native
+  Promise: `attempt` drops its rejection with its own leave token and
+  nothing else. It attaches the handler for that, which rethrows any other
+  reason, only once its own `take` has met a Failure: the rethrow comes from
+  a derived Promise, so attaching it always would report a rejection that
+  the Promise's holder handles. That still happens to a Promise refused by
+  an `attempt` whose `take` has met a Failure, when it rejects with
+  something else. A native Promise whose `constructor` read throws takes no
+  handler, so its leave is reported as unhandled. Another thenable is left
   alone, as calling its `then` runs caller code, and so is a `build`'s
   Promise.
 - **The leave of an enclosing `attempt`.** An async `build`, or an inner
@@ -1437,16 +1446,18 @@ owner no `attempt` holds, so it propagates.
 Costs, measured in the suite:
 
 - A generic function over `collect` repeats `CollectGuard`
-  (`<P extends Parts & CollectGuard<P>>`), as one over `attempt` repeats
+  (`<P extends Parts & CollectGuard<P>>`), or `PartsGuard` when it passes a
+  `build` (`<P extends Parts & PartsGuard<P>>`), as one over `attempt` repeats
   `AttemptGuard`; the consumer declaration-emit test's `wrapped` does, and
   still emits. One that does not repeat it still compiles, over an
   unresolved type of parts, and then nothing judges its callers' parts.
 - `attempt<unknown>`, a body typed as returning `unknown`
   (`JSON.parse(raw) as unknown`), a body that returns a `Result`, and one
   that returns a dictionary, an all-optional object or a type a plain
-  `Error` fits no longer compile; the run-time tests that exercise those bodies call
-  `attempt` through a cast.
+  `Error` fits no longer compile; the run-time tests that exercise those
+  bodies call `attempt` through a cast.
 - An object of parts with an index signature of `unknown`, and one with an
   all-optional member or a member a plain `Error` fits, gains `Error` in its
   error type.
-- `AttemptGuard` and `CollectGuard` join `/result`'s type exports.
+- `AttemptGuard`, `CollectGuard` and `PartsGuard` join `/result`'s type
+  exports.
