@@ -318,6 +318,29 @@ describe('a native Promise to which no handler can be attached', () => {
   )
 })
 
+describe('a handler attached before the Promise could take none', () => {
+  it('gets the attempt own leave, which is not reported', async () => {
+    let reject
+    const promise = new Promise((_, rejectIt) => {
+      reject = rejectIt
+    })
+    const caught = []
+    promise.catch((reason) => caught.push(reason))
+    promise.constructor = 1
+    let kept
+    expect(() =>
+      attempt((take) => {
+        kept = take
+        return promise
+      }),
+    ).toThrow(TypeError)
+    reject(thrownBy(() => kept(bad)))
+    await settle()
+    expect(caught.map(isLeave)).toEqual([true])
+    expect(unhandled).toEqual([])
+  })
+})
+
 describe('the rejection of a Promise that collect refused from its build', () => {
   it('with the leave of an enclosing attempt is reported', async () => {
     expect(() =>

@@ -1021,16 +1021,26 @@ export type Parts =
  * subclass, whose other members drop out. A tuple intersected with another
  * type (a branded tuple) reads as an object type with the tuple's own
  * members mapped, its methods included, not as a tuple. In code generic in a
- * part's value type, the unboxed value of that part does not resolve:
- * `function all<V>(rs: Result<V, InvalidId>[]): Result<readonly V[], InvalidId>
- * { return collect(rs) }` does not compile, and generic code casts. Nor does
- * a declared member resolve in code generic in the keys: in a function
- * generic in `<K extends string>`, over `Record<K, R> & { id: R }` or
- * `Record<K | 'id', R>`, the parameter of the `build` in
+ * part's value type, the unboxed value of that part does not resolve, and
+ * generic code casts: for example, this does not compile.
+ *
+ * ```ts
+ * function all<V>(
+ *   rs: Result<V, InvalidId>[],
+ * ): Result<readonly V[], InvalidId> {
+ *   return collect(rs)
+ * }
+ * ```
+ *
+ * In code generic in the keys, a declared member does not resolve either: in
+ * a function generic in `<K extends string>`, over `Record<K, R> & { id: R }`
+ * or `Record<K | 'id', R>`, the parameter of the `build` in
  * `collect(r, (x) => x.id)` has no `id`, and neither does it for
- * `<P extends Parts & { id: R } & PartsGuard<P>>`. These compile: a cast
- * inside the `build`, and `<P extends { id: R } & PartsGuard<P>>`, without
- * `Parts`. See {@link Failed} for the error type.
+ * `<P extends Parts & { id: R } & PartsGuard<P>>`. This constraint reads it,
+ * takes both shapes and refuses a list:
+ * `<P extends Exclude<Parts, readonly unknown[]> & { id: R } & PartsGuard<P>>`.
+ * A cast inside the `build` compiles too, and is right only when the parts
+ * are no list. See {@link Failed} for the error type.
  */
 export type Collected<P> = P extends readonly unknown[]
   ? IsTuple<P> extends true
@@ -1093,8 +1103,8 @@ type DeclaredErrors<P> = {
 
 /* A part's error type: its `Failure` arms through `ErrorOf`, and `Error`
    when its plain arms (those that are neither an `Error` nor a marked
-   `Success`) may hold an `Error`. No branch is a union at the top level of
-   the alias, so hovers and errors name the error classes, not `PartError`. */
+   `Success`) may hold an `Error`. The alias is a conditional type, not a
+   union, so hovers and errors name the error classes, not `PartError`. */
 type PartError<M> =
   IsAny<M> extends true
     ? ErrorOf<M>
@@ -1506,7 +1516,8 @@ function dropOwnLeave(value: unknown, owner: object): void {
       throw reason
     })
   } catch {
-    // not a native Promise: left alone
+    // no handler can be attached: not a native Promise, or one on which
+    // `then` throws
   }
 }
 

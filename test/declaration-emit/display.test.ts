@@ -94,11 +94,23 @@ describe('what a consumer reads for the types of collect', () => {
         tuple: 'Result<readonly [string, number], InvalidId | InvalidAt>',
         indexed:
           'Result<{ readonly [x: string]: string; }, InvalidId | InvalidAt>',
-        withPlain:
-          'Result<{ readonly id: string; readonly x: unknown; }, Error | InvalidId | InvalidAt>',
         built: 'Result<string, InvalidId | InvalidAt>',
         failed: 'Failure<{ readonly id: string; }, InvalidId | InvalidAt>',
       })
+      // The order of this union follows the order in which the checker meets
+      // its members, so only the names are compared.
+      const withPlain =
+        /^Result<\{ readonly id: string; readonly x: unknown; \}, (.*)>$/.exec(
+          printed.withPlain,
+        )
+      expect(withPlain?.[1].split(' | ').sort()).toEqual([
+        'Error',
+        'InvalidAt',
+        'InvalidId',
+      ])
+      expect(
+        [...Object.values(printed), ...diagnostics].join('\n'),
+      ).not.toMatch(/PartError|ErrorOf|ValueOf|PlainArms|DeclaredErrors/)
       expect(diagnostics).toEqual([
         expect.stringMatching(
           /^Type 'Result<\{ readonly id: string; \}, InvalidId \| InvalidAt>' is not assignable to type 'number'\./,

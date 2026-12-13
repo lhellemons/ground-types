@@ -1380,8 +1380,9 @@ Tightened:
   the Promise's holder handles. That still happens to a Promise refused by
   an `attempt` whose `take` has met a Failure, when it rejects with
   something else. A native Promise to which no handler can be attached, for
-  example one whose `constructor` read throws, keeps its rejection, so its
-  leave is reported as unhandled. Another thenable is left
+  example one whose `constructor` read throws, keeps its rejection: its leave
+  goes to a handler its holder attached while one still could be, and is
+  otherwise reported as unhandled. Another thenable is left
   alone, as calling its `then` runs caller code, and so is a `build`'s
   Promise.
 - **The leave of an enclosing `attempt`.** An async `build`, or an inner
@@ -1456,10 +1457,16 @@ Costs, measured in the suite:
   resolve in the `build`: in a function generic in `<K extends string>`, over
   `Record<K, R> & { id: R }` or `Record<K | 'id', R>`, `(x) => x.id` does not
   compile, and neither does it for
-  `<P extends Parts & { id: R } & PartsGuard<P>>`. `Collected` of an
-  unresolved type of parts has the list branch of item 8 among its branches,
-  and that one has no `id`. The ways out are a cast inside the `build`, and
-  `<P extends { id: R } & PartsGuard<P>>`, without `Parts`.
+  `<P extends Parts & { id: R } & PartsGuard<P>>`. For such a `Record`, and
+  for a constraint that names `Parts`, TypeScript counts the list branch of
+  item 8 among the branches of the unresolved `Collected`, and that one has no
+  `id`. The way out is a constraint on the object branch of `Parts` alone,
+  `<P extends Exclude<Parts, readonly unknown[]> & { id: R } & PartsGuard<P>>`:
+  it reads `x.id`, takes both `Record` shapes, and refuses a list, a
+  symbol-keyed or `__proto__` Result and a Promise part. A cast inside the
+  `build` compiles too, and is right only when the parts are no list:
+  `collect` reads a list by index, so a failing `id` next to the elements is
+  not seen.
 - `attempt<unknown>`, a body typed as returning `unknown`
   (`JSON.parse(raw) as unknown`), a body that returns a `Result`, and one
   that returns a dictionary, an all-optional object or a type a plain
