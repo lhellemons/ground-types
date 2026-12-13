@@ -77,7 +77,9 @@ the module gets a Box is #89's question (ADR-0005). Its surface:
   order, the diagnostics in part order and within a part, duplicates
   kept, an empty list giving an empty box (probe "gather: values in part
   order"). How accumulation relates to ADR-0001's "No `all`/`sequence`"
-  bullet stays #118's question; `gather` is an input to it.
+  bullet stays #118's question; `gather` is an input to it. **Update,
+  2026-12-13:** decided, with no accumulating fan-in and the bullet
+  unchanged; see the amendment below (#118).
 - `recover(fallback)` and `recoverWith(fallback, diagnose)`: the bridge
   in, two names because an optional `diagnose` would make currying by
   arity ambiguous (the owner's choice in review round 1, keeping the
@@ -315,3 +317,15 @@ pinned by the test named.
   diagnostics"); an object value with object diagnostics is refused (probe
   "an object value and object diagnostics do not keep a box from being
   refused as a BestEffort").
+
+### 2026-12-13 — Keeping the valid parts of a list is a line, not a function (#118)
+
+The owner decided, through the question tool, that the module gains no
+fan-in from `Result`s. For a list whose elements share one `Result` type, the
+constructor over the shipped guards does it:
+`bestEffort(results.filter(isSuccess), results.filter(isFailure))`, with the
+passed elements as the value and the errors as the diagnostics, each in list
+order. The README shows it, and the probes "a list of Results filtered with
+isSuccess and isFailure …" (runtime and types) pin it. What was measured
+against it, and why ADR-0001's "No `all`/`sequence`" bullet stays as it is, is
+in ADR-0001's amendment of the same date (#118).

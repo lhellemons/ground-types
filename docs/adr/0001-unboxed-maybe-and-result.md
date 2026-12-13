@@ -956,7 +956,8 @@ fallback)` turns a Failure into the fallback value with the error
   fan-in that keeps the parts that passed is a fan-in into a container,
   which the standing "No `all`/`sequence`" bullet bans, and if so whether
   it can ship, is that ticket's to decide. `Failures<E>` as measured in
-  `prototypes/59/fan-in.ts` is the recorded shape until then.
+  `prototypes/59/fan-in.ts` is the recorded shape until then. **Update,
+  2026-12-13:** decided: neither ships; see the amendment below (#118).
 
 ### 2026-11-16 — `collect(parts, build)` and what #115 shipped (#115)
 
@@ -1477,3 +1478,68 @@ Costs, measured in the suite:
   error type.
 - `AttemptGuard`, `CollectGuard` and `PartsGuard` join `/result`'s type
   exports.
+
+### 2026-12-13 — Accumulation does not ship for now; keeping the valid parts of a list is a line (#118)
+
+The 2026-11-16 amendment (#65) left accumulation to a ticket of its own, to
+be designed against the shipped `collect` and `/best-effort`. The prototype is
+`prototypes/118/`: `example.ts` is what the owner was shown, `accumulate.ts`
+holds the candidates and the two probe files pin what is said of them below.
+The owner decided both questions through the question tool.
+
+**Decided:**
+
+- **`collectAll` and `Failures` do not ship for now.** This is not a
+  non-goal: a consumer that has to report several Failures of one
+  construction reopens it. On this date no consumer gathers several Failures
+  into one. Two of them build lists of problems, but as plain objects pushed
+  by checks, not as Results fanned in, so `collectAll` would not replace
+  them.
+- **No fan-in that keeps the parts that passed.** For a list it is one line
+  with what ships, `bestEffort(results.filter(isSuccess),
+results.filter(isFailure))`, and the README shows it.
+- **The "No `all`/`sequence`" bullet stays as it is.** Such a fan-in would
+  fall under its letter, as it fills a container, the `BestEffort`. Its
+  reason, casts that let an `Error` pass as a Success, would not apply: the
+  outcome is not a Result, and `toResult` guards the way back. As nothing
+  ships, nothing is relaxed.
+
+**Accumulating by hand**, with what ships:
+
+```ts
+const parts = { email: Email.from(dto.email), day: Day.from(dto.day) }
+const errors = Object.values(parts).filter((part) => isFailure<unknown>(part))
+if (errors.length > 0) return failure(new InvalidBooking(errors))
+return collect(parts, build)
+```
+
+`.filter(isFailure)` without the type argument does not compile over parts of
+different `Result` types, because it infers from the first one alone. The
+return type still names the parts' own errors beside `InvalidBooking`, though
+`collect` cannot fail there, and the list does not say which part an error
+came from.
+
+**What was measured on `collectAll`**, for whoever reopens it:
+
+- It can carry the shape of `collect`: the same parts, guards and `build`,
+  with `Failures<E>` in place of the error union. With no part that can fail
+  there is no `Failures` in the type.
+- **Nested or flat was not put to the owner**, since nothing ships. Nested, a
+  caller has to recurse: `errors.map((error) => error.dto)` does not compile
+  over Domain Errors with one nested object of parts. Flat, it does, and so an
+  aggregate of Domain Errors needs no DTO type of its own. Flat alone loses
+  the place: two bad days of one stay read the same. The prototype's
+  `Failures` therefore also has `parts`, each error with the path of its part
+  (`['stay', 'from']`), which an outer `collectAll` prefixes. The path names
+  the keys of the parts, not those of the DTO. The class needs a member that
+  `AggregateError` lacks (`parts`, or a private one): without it every
+  `AggregateError` fits the type, and would be flattened in the types but not
+  at run time.
+- It is only as complete as the factories inside it. One that still uses
+  `collect` reports its first Failure alone, and the type does not show that
+  the others are missing.
+- A factory that moves from `collect` to `collectAll` changes its error type
+  for every caller: `error.code` no longer compiles on a `Failures`.
+
+**What was measured on keeping the valid parts of an object**, which has no
+one-line form: every member turns optional, one that cannot fail included.

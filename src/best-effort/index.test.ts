@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { pipe } from '../fn/index.js'
-import { failure, success } from '../result/index.js'
+import { failure, isFailure, isSuccess, success } from '../result/index.js'
 import type { Result } from '../result/index.js'
 import {
   andThen,
@@ -628,5 +628,24 @@ describe('the kit', () => {
     expect(out(bestEffort(1))).toBe(1)
     expect(out(bestEffort(2, ['d']))).toBeInstanceOf(ListError)
     expect(out(bestEffort(3))).toBe(3)
+  })
+  it('a list of Results filtered with isSuccess and isFailure keeps the valid elements, each list in order', () => {
+    const first = new RangeError('first')
+    const second = new RangeError('second')
+    const results: Result<number | undefined, RangeError>[] = [
+      failure(first),
+      success(1),
+      success(undefined),
+      failure(second),
+      success(0),
+    ]
+    const kept = bestEffort(
+      results.filter(isSuccess),
+      results.filter(isFailure),
+    )
+    expect(kept.value).toEqual([1, undefined, 0])
+    expect(kept.diagnostics).toHaveLength(2)
+    expect(kept.diagnostics[0]).toBe(first)
+    expect(kept.diagnostics[1]).toBe(second)
   })
 })

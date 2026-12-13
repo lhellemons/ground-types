@@ -4,7 +4,13 @@ import { pipe } from '../fn/index.js'
 import type { Maybe } from '../maybe/index.js'
 import { just, maybe } from '../maybe/index.js'
 import type { NotPossiblyAnError, Result, Success } from '../result/index.js'
-import { map as mapResult, orElse, success } from '../result/index.js'
+import {
+  isFailure,
+  isSuccess,
+  map as mapResult,
+  orElse,
+  success,
+} from '../result/index.js'
 import {
   andThen,
   bestEffort,
@@ -553,6 +559,20 @@ describe('inference', () => {
     const parts: readonly BestEffort<number, string>[] = [bestEffort(1, ['a'])]
     expectTypeOf(gather(parts)).toEqualTypeOf<
       BestEffort<readonly number[], string>
+    >()
+  })
+  it('a list of Results filtered with isSuccess and isFailure is a BestEffort of the valid elements; a list of two Result types is refused', () => {
+    const results: Result<number, RangeError>[] = [success(1)]
+    const kept: BestEffort<readonly number[], RangeError> = bestEffort(
+      results.filter(isSuccess),
+      results.filter(isFailure),
+    )
+    void kept
+    const mixed: (Result<number, RangeError> | Result<string, TypeError>)[] = []
+    // @ts-expect-error isFailure infers from the first Result type alone
+    mixed.filter(isFailure)
+    expectTypeOf(mixed.filter((r) => isFailure<unknown>(r))[0]).toExtend<
+      RangeError | TypeError
     >()
   })
   it('the value and the diagnostics of a BestEffort are readonly', () => {
