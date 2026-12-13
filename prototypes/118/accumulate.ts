@@ -126,7 +126,7 @@ export function collectAll(
 /* ---- K. keep the parts that passed ----------------------------------------- */
 
 /** The parts that passed: a list without the failed elements, an object of
- * parts with every fallible member optional. */
+ * parts with every member optional, one that cannot fail included. */
 export type Valid<P> = P extends readonly unknown[]
   ? readonly ValueOf<P[number]>[]
   : { readonly [K in keyof P]?: ValueOf<P[K]> }

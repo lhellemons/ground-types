@@ -65,13 +65,16 @@ export const byHand = (dto: BookingDTO) => {
     to: Day.from(dto.stay.to),
   }
   // `.filter(isFailure)` does not compile here: over parts of different types
-  // it infers the first part's type only. `<unknown>` makes it fit them all.
-  const errors = Object.values(parts).filter((part) => isFailure<unknown>(part))
+  // it infers the first part's type only. `.filter(isFailure<unknown>)` compiles
+  // but does not narrow.
+  const errors = Object.values(parts).flatMap((part) =>
+    part instanceof Error ? [part] : [],
+  )
   if (errors.length > 0) return failure(new InvalidBooking(errors))
   return collect(parts, ({ email, from, to }) => ({ email, from, to }))
 }
 // The cost: the return type still names InvalidEmail and InvalidDay beside
-// InvalidBooking, though `collect` cannot fail there any more.
+// InvalidBooking, though no part can fail there any more.
 
 /* ══ 3. Nested or flat, and with or without a path ════════════════════════════ */
 
@@ -144,8 +147,9 @@ export const validGuests = (dto: BookingDTO) => {
 export const validGuests2 = (dto: BookingDTO) =>
   collectValid(dto.guests.map(Email.from))
 
-// An object of parts, which has no one-liner today. Every member turns
-// optional, the ones that cannot fail (`note`) included.
+// An object of parts, which has no one-liner today. As `Valid` is written here,
+// every member turns optional, the ones that cannot fail (`note`) included. A
+// mapped type can keep those required: `ValidSplit` in `probe.test-d.ts`.
 export const validParts = (dto: BookingDTO) =>
   collectValid({
     email: Email.from(dto.email),

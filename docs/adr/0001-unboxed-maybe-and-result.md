@@ -1485,7 +1485,11 @@ The 2026-11-16 amendment (#65) left accumulation to a ticket of its own, to
 be designed against the shipped `collect` and `/best-effort`. The prototype is
 `prototypes/118/`: `example.ts` is what the owner was shown, `accumulate.ts`
 holds the candidates and the two probe files pin what is said of them below.
-The owner decided both questions through the question tool.
+The owner decided both questions through the question tool. Two things in it
+were corrected in review, after the decision: the by-hand recipe, shown as
+`.filter((part) => isFailure<unknown>(part))`, which refuses optional and
+plain parts and needs TypeScript 5.5; and that keeping the valid parts of an
+object makes every member optional, which was shown as a given.
 
 **Decided:**
 
@@ -1508,16 +1512,19 @@ results.filter(isFailure))`, and the README shows it.
 
 ```ts
 const parts = { email: Email.from(dto.email), day: Day.from(dto.day) }
-const errors = Object.values(parts).filter((part) => isFailure<unknown>(part))
+const errors = Object.values(parts).flatMap((part) =>
+  part instanceof Error ? [part] : [],
+)
 if (errors.length > 0) return failure(new InvalidBooking(errors))
 return collect(parts, build)
 ```
 
-`.filter(isFailure)` without the type argument does not compile over parts of
-different `Result` types, because it infers from the first one alone. The
-return type still names the parts' own errors beside `InvalidBooking`, though
-`collect` cannot fail there, and the list does not say which part an error
-came from.
+It takes optional and plain parts too, as `collect` does. `.filter(isFailure)`
+does not serve over parts of different types: it infers from the first one
+alone and does not compile, and `.filter(isFailure<unknown>)` compiles but
+leaves the elements' type as it was. The return type still names the parts'
+own errors beside `InvalidBooking`, though no part can fail there any more,
+and the list does not say which part an error came from.
 
 **What was measured on `collectAll`**, for whoever reopens it:
 
@@ -1526,9 +1533,10 @@ came from.
   there is no `Failures` in the type.
 - **Nested or flat was not put to the owner**, since nothing ships. Nested, a
   caller has to recurse: `errors.map((error) => error.dto)` does not compile
-  over Domain Errors with one nested object of parts. Flat, it does, and so an
-  aggregate of Domain Errors needs no DTO type of its own. Flat alone loses
-  the place: two bad days of one stay read the same. The prototype's
+  over Domain Errors with one nested object of parts. Flat, it does. What DTO
+  an aggregate of Domain Errors has was not put to the owner either. Flat alone
+  loses the place: of two bad days of one stay, it does not say which is the
+  start and which the end. The prototype's
   `Failures` therefore also has `parts`, each error with the path of its part
   (`['stay', 'from']`), which an outer `collectAll` prefixes. The path names
   the keys of the parts, not those of the DTO. The class needs a member that
@@ -1542,4 +1550,7 @@ came from.
   for every caller: `error.code` no longer compiles on a `Failures`.
 
 **What was measured on keeping the valid parts of an object**, which has no
-one-line form: every member turns optional, one that cannot fail included.
+one-line form: the prototype's `Valid` makes every member optional, one that
+cannot fail included. That is how the prototype wrote it, not a limit: a
+mapped type split on whether a member has an `Error` arm keeps the others
+required (`ValidSplit` in the type probes).

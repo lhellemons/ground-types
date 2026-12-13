@@ -562,18 +562,28 @@ describe('inference', () => {
     >()
   })
   it('a list of Results filtered with isSuccess and isFailure is a BestEffort of the valid elements; a list of two Result types is refused', () => {
-    const results: Result<number, RangeError>[] = [success(1)]
-    const kept: BestEffort<readonly number[], RangeError> = bestEffort(
+    class Bad extends Error {
+      readonly kind = 'bad' as const
+    }
+    class Worse extends Error {
+      readonly kind = 'worse' as const
+    }
+    const results: Result<number, Bad>[] = [success(1)]
+    const kept = bestEffort(
       results.filter(isSuccess),
       results.filter(isFailure),
     )
-    void kept
-    const mixed: (Result<number, RangeError> | Result<string, TypeError>)[] = []
+    const declared: BestEffort<readonly number[], Bad> = kept
+    void declared
+    // @ts-expect-error the diagnostics are Bad, not Worse
+    const wrongError: BestEffort<readonly number[], Worse> = kept
+    void wrongError
+    // @ts-expect-error the elements are numbers, not strings
+    const wrongValue: BestEffort<readonly string[], Bad> = kept
+    void wrongValue
+    const mixed: (Result<number, Bad> | Result<string, Worse>)[] = []
     // @ts-expect-error isFailure infers from the first Result type alone
     mixed.filter(isFailure)
-    expectTypeOf(mixed.filter((r) => isFailure<unknown>(r))[0]).toExtend<
-      RangeError | TypeError
-    >()
   })
   it('the value and the diagnostics of a BestEffort are readonly', () => {
     const be = bestEffort(1, ['a'])

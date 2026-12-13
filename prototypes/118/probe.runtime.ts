@@ -67,6 +67,11 @@ describe('example.ts', () => {
 })
 
 describe('edges', () => {
+  it('the path names the keys of the parts, not those of the DTO', () => {
+    const dto = { 'first-day': 0 }
+    const r = collectAll({ firstDay: Day.from(dto['first-day']) })
+    expect((r as Failures).parts[0].path).toEqual(['firstDay'])
+  })
   it('on success collectAll returns its argument, as collect does', () => {
     const parts = { d: Day.from(1) }
     expect(collectAll(parts)).toBe(parts)
