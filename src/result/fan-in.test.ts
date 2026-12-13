@@ -25,6 +25,12 @@ const id = (raw: string): Result<string, InvalidId> =>
 const count = (raw: number): Result<number, InvalidCount> =>
   raw < 0 ? failure(new InvalidCount('bad count')) : success(raw)
 
+/** `attempt` without its type guard, for bodies whose type it refuses: a
+ *  value that may be an Error, or a Result. */
+const unguarded = attempt as unknown as <T, E extends Error = Error>(
+  body: (take: Take<E>) => T,
+) => Result<T, E>
+
 /** Runs `fn` and hands back what it threw, or fails the test if it did not. */
 function thrownBy(fn: () => unknown): unknown {
   try {
@@ -288,12 +294,12 @@ describe('collect', () => {
 
     it('take returns it as the value', () => {
       const part = unreadable()
-      expect(attempt<unknown, InvalidId>((take) => take(part))).toBe(part)
+      expect(unguarded<unknown, InvalidId>((take) => take(part))).toBe(part)
     })
 
     it('take drops an outer attempt leave thrown by the trap of a part an inner attempt reads', () => {
       const r = attempt<string, InvalidId>((outer) => {
-        const inner = attempt<unknown, InvalidId>((take) => {
+        const inner = unguarded<unknown, InvalidId>((take) => {
           const trap = new Proxy(
             {},
             {
@@ -451,7 +457,10 @@ describe('collect', () => {
 
     it('returns the Failure build returns, and a Success of a plain value alike', () => {
       const own = new InvalidCount('own')
-      const failed = collect({ n: count(1) }, () => failure(own))
+      const failed = collect(
+        { n: count(1) },
+        (): Result<number, InvalidCount> => failure(own),
+      )
       expect(failed).toBe(own)
       const mixed = collect({ n: count(1) }, ({ n }) =>
         n > 5 ? failure(own) : n,
@@ -538,7 +547,7 @@ describe('attempt', () => {
 
   it('a Failure the body returns is the result, not a leave', () => {
     const bad = new InvalidId('returned')
-    expect(attempt(() => bad)).toBe(bad)
+    expect(unguarded(() => bad)).toBe(bad)
   })
 
   it('a nested take reaches its own attempt', () => {
@@ -592,11 +601,18 @@ describe('attempt', () => {
     expect(kept?.(id('a'))).toBe('a')
   })
 
-  it('an async body that takes a Failure rejects with a token that is not an Error', async () => {
-    const body = async (take: Take<InvalidId>): Promise<string> =>
-      take(id('BAD'))
-    // @ts-expect-error - an async body is refused by the types; this is the runtime it would have
-    const settled = attempt(body) as unknown as Promise<string>
+  it('an async body that takes a Failure is refused with a TypeError, and its rejection with the leave is dropped', async () => {
+    let settled: Promise<string> | undefined
+    const body = (take: Take<InvalidId>): void => {
+      settled = (async () => {
+        await Promise.resolve()
+        return take(id('BAD'))
+      })()
+      return settled as unknown as void
+    }
+    expect(thrownBy(() => attempt(body))).toBeInstanceOf(TypeError)
+    // The Promise rejects with the token; attempt's handler drops it, so the
+    // run reports no unhandled rejection. Awaiting it here still sees it.
     let thrown: unknown
     try {
       await settled
@@ -605,6 +621,28 @@ describe('attempt', () => {
     }
     expect(thrown).toBeDefined()
     expect(thrown).not.toBeInstanceOf(Error)
+  })
+
+  it('an async body whose leave nobody awaits reports no unhandled rejection', async () => {
+    const body = (take: Take<InvalidId>): void =>
+      (async () => {
+        await Promise.resolve()
+        return take(id('BAD'))
+      })() as unknown as void
+    expect(thrownBy(() => attempt(body))).toBeInstanceOf(TypeError)
+    // Let the rejection settle: an unhandled one would fail this test run.
+    await new Promise((resolve) => setTimeout(resolve, 10))
+  })
+
+  it('a refused thenable that is not a native Promise is left alone: its then is not called', () => {
+    let calls = 0
+    const thenable = {
+      then: () => {
+        calls++
+      },
+    }
+    expect(thrownBy(() => unguarded(() => thenable))).toBeInstanceOf(TypeError)
+    expect(calls).toBe(0)
   })
 
   it('take leaves from inside a list map callback and a Maybe map callback', () => {
@@ -883,7 +921,7 @@ describe('attempt', () => {
     })
 
     it('a tryCatch with the default handler turns it into a ThrownError holding the token', () => {
-      const r = attempt<Result<number, Error>, InvalidId>((take) =>
+      const r = unguarded<Result<number, Error>, InvalidId>((take) =>
         tryCatch(() => take(id('BAD')).length)(),
       )
       expect(r).toBeInstanceOf(ThrownError)
@@ -892,7 +930,7 @@ describe('attempt', () => {
     })
 
     it('a tryCatch with a function handler returns whatever the handler builds', () => {
-      const seven = attempt<Result<number, Error>, InvalidId>((take) =>
+      const seven = unguarded<Result<number, Error>, InvalidId>((take) =>
         tryCatch(
           () => take(id('BAD')).length,
           () => 7,
@@ -900,7 +938,7 @@ describe('attempt', () => {
       )
       expect(seven).toBe(7)
       let received: unknown
-      const own = attempt<Result<number, InvalidId>, InvalidId>((take) =>
+      const own = unguarded<Result<number, InvalidId>, InvalidId>((take) =>
         tryCatch(
           () => take(id('BAD')).length,
           (thrown) => {
@@ -919,14 +957,104 @@ describe('attempt', () => {
 
     it('a tryCatch with catchOnly or a class list lets it through', () => {
       const bad = new InvalidId('bad')
-      const through = attempt<Result<number, InvalidId>, InvalidId>((take) =>
+      const through = unguarded<Result<number, InvalidId>, InvalidId>((take) =>
         tryCatch(() => take(failure(bad)), catchOnly(InvalidId))(),
       )
       expect(through).toBe(bad)
-      const listed = attempt<Result<number, InvalidId>, InvalidId>((take) =>
+      const listed = unguarded<Result<number, InvalidId>, InvalidId>((take) =>
         tryCatch(() => take(failure(bad)), [InvalidId])(),
       )
       expect(listed).toBe(bad)
     })
+  })
+})
+
+describe('a body or build that returns a Promise, a thenable or a generator', () => {
+  /** One of each deferred kind; built per test, so no Promise is shared. */
+  const deferred = (): unknown[] => [
+    Promise.resolve(1),
+    { then: () => undefined },
+    Object.assign(() => 1, { then: () => undefined }),
+    (function* () {})(),
+    (async function* () {})(),
+    { [Symbol.toStringTag]: 'Generator' },
+  ]
+
+  it('attempt throws a TypeError for each, whatever the type says', () => {
+    for (const value of deferred()) {
+      expect(thrownBy(() => unguarded(() => value))).toBeInstanceOf(TypeError)
+    }
+  })
+
+  it('collect throws a TypeError for each that build returns, whatever the type says', () => {
+    for (const value of deferred()) {
+      expect(
+        thrownBy(() => collect({ n: count(1) }, (): unknown => value)),
+      ).toBeInstanceOf(TypeError)
+    }
+  })
+
+  it('a generator body annotated as an iterator never runs, so its take is never reached', () => {
+    let ran = false
+    const thrown = thrownBy(() =>
+      attempt(function* (take): IterableIterator<string> {
+        ran = true
+        yield take(id('BAD'))
+      }),
+    )
+    expect(thrown).toBeInstanceOf(TypeError)
+    expect(ran).toBe(false)
+  })
+
+  it('a body typed as returning void that returns a Promise is refused, and the Promise still resolves', async () => {
+    const pending = Promise.resolve(1)
+    // eslint-disable-next-line @typescript-eslint/no-misused-promises -- the case under test: a Promise behind a void type
+    const body: () => void = () => pending
+    expect(thrownBy(() => attempt(body))).toBeInstanceOf(TypeError)
+    await expect(pending).resolves.toBe(1)
+  })
+
+  it('a then that is not a function, and a then getter that throws, count as a plain value', () => {
+    const notCallable = { then: 1 }
+    expect(unguarded(() => notCallable)).toBe(notCallable)
+    const throwing = {
+      get then(): never {
+        throw new Error('then')
+      },
+    }
+    expect(unguarded(() => throwing)).toBe(throwing)
+    expect(collect({ n: count(1) }, (): unknown => throwing)).toBe(throwing)
+  })
+
+  it('a Proxy whose traps throw counts as a plain value', () => {
+    const hostile = new Proxy(
+      {},
+      {
+        get(): never {
+          throw new Error('get')
+        },
+      },
+    )
+    expect(unguarded(() => hostile)).toBe(hostile)
+  })
+
+  it('an Error with a then is a Failure, not a thenable', () => {
+    const odd = Object.assign(new InvalidId('odd'), { then: () => undefined })
+    expect(collect({ n: count(1) }, (): unknown => odd)).toBe(odd)
+    expect(unguarded(() => odd)).toBe(odd)
+  })
+
+  it('a leave still wins over the check: a take given a Failure returns that Failure', () => {
+    const bad = new InvalidId('bad')
+    expect(
+      attempt(
+        (take: Take<InvalidId>) => take(failure(bad)) as unknown as number,
+      ),
+    ).toBe(bad)
+  })
+
+  it('collect does not check its parts at run time: a Promise member passes through', () => {
+    const parts = [Promise.resolve(1)] as unknown as Result<number, InvalidId>[]
+    expect(collect(parts)).toBe(parts)
   })
 })

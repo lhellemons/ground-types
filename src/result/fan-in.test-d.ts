@@ -9,9 +9,12 @@ import {
   tryCatch,
 } from './index.js'
 import type {
+  AttemptGuard,
+  CollectGuard,
   NotAGenerator,
   NotAPromise,
   Parts,
+  PartsGuard,
   Result,
   Take,
 } from './index.js'
@@ -49,6 +52,9 @@ declare const maybeId: Result<Id | undefined, InvalidId>
 declare const alias: { id: Result<Id, InvalidId> }
 declare const shape: ShapeOfId
 declare const unknownPart: unknown
+declare const maybePlain: string | object
+declare const dto: { id: string; size: number }
+declare const objectValue: Result<object, InvalidId>
 declare const pending: Promise<Result<Id, InvalidId>>
 declare const asDictionary: Record<string, Result<Count, InvalidCount>>
 declare const asObject: object
@@ -84,6 +90,7 @@ declare const narrowestView: { id: string }
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the case under test: a Result whose value type is any
 declare const anyResult: Result<any, InvalidCount>
 declare function nameOf(raw: string): Result<string, InvalidName>
+// @ts-expect-error - these parts unboxed fit Error
 const collectNamed = () => collect({ name: nameOf('a'), message: nameOf('b') })
 declare const plainAuthor: { name: string; message: string }
 declare const numberResults: Result<number, InvalidId>[]
@@ -92,8 +99,45 @@ declare const variadic: [
   ...Result<Count, InvalidCount>[],
 ]
 declare const idList: Result<Id, InvalidId>[]
+declare const brandedList: Branded<Result<Id, InvalidId>[], 'Ids'>
+declare const listWithExtra: Result<Id, InvalidId>[] & {
+  extra: Result<Count, InvalidCount>
+}
+class IdList extends Array<Result<Id, InvalidId>> {
+  extra = 1
+}
+declare const optionalThenRest: [
+  Result<Id, InvalidId>?,
+  ...Result<Count, InvalidCount>[],
+]
+declare const restThenLast: [
+  ...Result<Count, InvalidCount>[],
+  Result<Id, InvalidId>,
+]
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the case under test: a part typed any
 declare const loose: any
+
+declare const indexedWithPending: {
+  [key: string]: unknown
+  p: typeof pending
+}
+declare const pendingDictionary: Record<string, typeof pending>
+declare const pendingByNumber: { [key: number]: typeof pending }
+declare const errorShapedOrId:
+  { name: string; message: string } | { id: Result<Id, InvalidId> }
+declare const idOrCount:
+  { id: Result<Id, InvalidId> } | { n: Result<Count, InvalidCount> }
+declare const allOptional: { nick?: string }
+declare const bySymbol: Record<symbol, unknown>
+declare const byAnyKey: Record<PropertyKey, unknown>
+declare const markedBySymbol: Result<Record<symbol, unknown>, InvalidId>
+declare const markedByAnyKey: Result<Record<PropertyKey, unknown>, InvalidId>
+declare const messageOnly: { message: string }
+declare const brandedPair: Branded<
+  [Result<Id, InvalidId>, Result<Count, InvalidCount>],
+  'Pair'
+>
+declare const idsByKey: Record<string, Result<Id, InvalidId>>
 
 /** Every member of `Expected` is in `Actual` and nothing else is. */
 type SameMembers<Actual, Expected> = [Actual] extends [Expected]
@@ -200,8 +244,8 @@ describe('collect', () => {
     >()
   })
 
-  it('a generic function over collect names its constraint with Parts', () => {
-    const wrap = <P extends Parts>(parts: P) => collect(parts)
+  it('a generic function over collect repeats its constraint, Parts and CollectGuard', () => {
+    const wrap = <P extends Parts & CollectGuard<P>>(parts: P) => collect(parts)
     expectTypeOf(wrap([id('a')])).toEqualTypeOf<
       Result<readonly [Id], InvalidId>
     >()
@@ -233,9 +277,45 @@ describe('collect', () => {
     >()
   })
 
-  it('a plain member whose type may hold an Error adds nothing to the error type', () => {
+  it('a plain member whose type may hold an Error adds Error to the error type', () => {
     expectTypeOf(collect({ x: unknownPart })).toEqualTypeOf<
-      Result<{ readonly x: unknown }, never>
+      Result<{ readonly x: unknown }, Error>
+    >()
+    expectTypeOf(collect({ x: asObject })).toEqualTypeOf<
+      Result<{ readonly x: object }, Error>
+    >()
+    expectTypeOf(collect({ x: asEmpty })).toEqualTypeOf<
+      // eslint-disable-next-line @typescript-eslint/no-empty-object-type -- the case under test
+      Result<{ readonly x: {} }, Error>
+    >()
+    expectTypeOf(collect([asDictionary])).toEqualTypeOf<
+      Result<readonly [Record<string, Result<Count, InvalidCount>>], Error>
+    >()
+    expectTypeOf(collect({ x: maybePlain })).toEqualTypeOf<
+      Result<{ readonly x: string | object }, Error>
+    >()
+  })
+
+  it('a plain member that cannot hold an Error adds nothing: a primitive, a DTO, a nullish value, void', () => {
+    expectTypeOf(
+      collect({ a: 'x', b: 1, c: dto, d: undefined, e: asVoid }),
+    ).toEqualTypeOf<
+      Result<
+        {
+          readonly a: string
+          readonly b: number
+          readonly c: { id: string; size: number }
+          readonly d: undefined
+          readonly e: void
+        },
+        never
+      >
+    >()
+  })
+
+  it('a Result member whose value type may hold an Error adds nothing beyond its own error', () => {
+    expectTypeOf(collect({ x: objectValue })).toEqualTypeOf<
+      Result<{ readonly x: object }, InvalidId>
     >()
   })
 
@@ -243,13 +323,13 @@ describe('collect', () => {
     expectTypeOf(collect(indexedWithDeclared)).toEqualTypeOf<
       Result<
         { readonly [key: string]: unknown; readonly id: string },
-        InvalidId
+        InvalidId | Error
       >
     >()
     expectTypeOf(collect(intersectedWithDeclared)).toEqualTypeOf<
       Result<
         { readonly [key: string]: unknown; readonly id: string },
-        InvalidId
+        InvalidId | Error
       >
     >()
     expectTypeOf(collect({ 0: id('a'), 1: count(1) })).toEqualTypeOf<
@@ -299,6 +379,31 @@ describe('collect', () => {
     >()
   })
 
+  it('reads a list intersected with another type, or an Array subclass, as a readonly list of its element values', () => {
+    expectTypeOf(collect(brandedList)).toEqualTypeOf<
+      Result<readonly Id[], InvalidId>
+    >()
+    expectTypeOf(collect(listWithExtra)).toEqualTypeOf<
+      Result<readonly Id[], InvalidId>
+    >()
+    expectTypeOf(collect(new IdList())).toEqualTypeOf<
+      Result<readonly Id[], InvalidId>
+    >()
+    const r = collect(brandedList)
+    if (!isFailure(r)) {
+      expectTypeOf(r.map((v) => v)).toEqualTypeOf<Id[]>()
+    }
+  })
+
+  it('keeps the positions of a tuple with an optional element before its rest, or one after it', () => {
+    expectTypeOf(collect(optionalThenRest)).toEqualTypeOf<
+      Result<readonly [(Id | undefined)?, ...Count[]], InvalidId | InvalidCount>
+    >()
+    expectTypeOf(collect(restThenLast)).toEqualTypeOf<
+      Result<readonly [...Count[], Id], InvalidId | InvalidCount>
+    >()
+  })
+
   it('a variadic tuple keeps the error of its rest elements', () => {
     expectTypeOf(collect(variadic)).toEqualTypeOf<
       Result<readonly [Id, ...Count[]], InvalidId | InvalidCount>
@@ -323,33 +428,182 @@ describe('collect', () => {
     >()
   })
 
-  it('an object of parts with string name and message members has no Success type', () => {
+  it('refuses an object of parts whose unboxed value fits Error, as success and map do', () => {
     // @ts-expect-error - success refuses a value shaped like an Error
     success({ name: 'n', message: 'm', level: 1 })
-    expectTypeOf(collect({ name: 'n', message: 'm', level: 1 })).toBeNever()
-    expectTypeOf<Exclude<ReturnType<typeof collectNamed>, Error>>().toBeNever()
+    // @ts-expect-error - these parts unboxed fit Error
+    collect({ name: 'n', message: 'm', level: 1 })
+    expectTypeOf<
+      CollectGuard<{
+        name: Result<string, InvalidName>
+        message: Result<string, InvalidName>
+      }>
+    >().toEqualTypeOf<'These parts unboxed fit Error, so their Success could not be told from a Failure — see docs/adr/0001-unboxed-maybe-and-result.md'>()
+    expectTypeOf<CollectGuard<{ id: Result<Id, InvalidId> }>>().toBeUnknown()
     void collectNamed
   })
 
-  it('an unknown member does not erase the other parts error types', () => {
+  it('an unknown member keeps the other parts error types next to its Error', () => {
     expectTypeOf(collect({ id: id('a'), x: unknownPart })).toEqualTypeOf<
-      Result<{ readonly id: Id; readonly x: unknown }, InvalidId>
+      Result<{ readonly id: Id; readonly x: unknown }, InvalidId | Error>
     >()
     expectTypeOf(collect([id('a'), unknownPart])).toEqualTypeOf<
-      Result<readonly [Id, unknown], InvalidId>
+      Result<readonly [Id, unknown], InvalidId | Error>
     >()
     expectTypeOf(
       collect({ id: id('a'), x: unknownPart }, ({ id }) => id),
-    ).toEqualTypeOf<Result<Id, InvalidId>>()
+    ).toEqualTypeOf<Result<Id, InvalidId | Error>>()
     expectTypeOf(collect([unknownPart])).toEqualTypeOf<
-      Result<readonly [unknown], never>
+      Result<readonly [unknown], Error>
     >()
   })
 
-  it('a Promise member is a plain member, its Failure never seen', () => {
-    expectTypeOf(collect({ p: pending })).toEqualTypeOf<
-      Result<{ readonly p: Promise<Result<Id, InvalidId>> }, never>
+  it('refuses a Promise or other thenable member, in an object of parts, a tuple or a list', () => {
+    // @ts-expect-error - resolve it first
+    collect({ p: pending })
+    // @ts-expect-error - in a tuple too
+    collect([id('a'), pending])
+    // @ts-expect-error - and in a list
+    collect([pending, pending].slice())
+    // @ts-expect-error - a thenable that is not a Promise
+    collect({ t: { then: (): void => undefined } })
+    expectTypeOf<
+      CollectGuard<{ p: typeof pending }>
+    >().toEqualTypeOf<'A part is a Promise (or thenable) — resolve it first with promise/resultify or call/resultify, then compose with .then()'>()
+  })
+
+  it('judges each member on its own: an unknown or any sibling hides no Promise', () => {
+    // @ts-expect-error - next to an unknown member
+    collect({ id: id('a'), meta: unknownPart, saved: pending })
+    // @ts-expect-error - in a tuple
+    collect([unknownPart, pending])
+    // @ts-expect-error - next to an any element
+    collect([loose, pending])
+    // @ts-expect-error - next to an any member
+    collect({ loose, saved: pending })
+    // @ts-expect-error - a declared member next to an index signature of unknown
+    collect(indexedWithPending)
+    // @ts-expect-error - an index signature's own type
+    collect(pendingDictionary)
+    // @ts-expect-error - a number index signature's own type
+    collect(pendingByNumber)
+    // @ts-expect-error - with a build too
+    collect({ x: unknownPart, saved: pending }, ({ saved }) => [saved])
+    // @ts-expect-error - with a build, next to an any element
+    collect([loose, pending], () => 1)
+    // @ts-expect-error - with a build and an index signature
+    collect(indexedWithPending, () => 1)
+    // @ts-expect-error - with a build and no sibling
+    collect({ saved: pending }, () => 1)
+    expectTypeOf<CollectGuard<{ x: unknown }>>().toBeUnknown()
+    expectTypeOf<CollectGuard<[unknown, typeof loose]>>().toBeUnknown()
+    expectTypeOf<CollectGuard<(typeof loose)[]>>().toBeUnknown()
+    expectTypeOf<CollectGuard<unknown[]>>().toBeUnknown()
+  })
+
+  it('refuses a union of parts with an arm whose unboxed value fits Error', () => {
+    // @ts-expect-error - the first arm unboxed fits Error
+    collect(errorShapedOrId)
+    expectTypeOf(collect(idOrCount)).toEqualTypeOf<
+      Result<
+        { readonly id: Id } | { readonly n: Count },
+        InvalidId | InvalidCount
+      >
     >()
+  })
+
+  it('accepts, with a build, parts whose unboxed value fits Error: the Success is what build returns', () => {
+    const notice = collect(
+      { name: nameOf('a'), message: nameOf('b') },
+      ({ name, message }) => [name, message],
+    )
+    expectTypeOf(notice).toEqualTypeOf<Result<string[], InvalidName>>()
+    expectTypeOf(collect({ name: 'n', message: 'm' }, () => 1)).toEqualTypeOf<
+      Result<number, never>
+    >()
+    expectTypeOf(collect(errorShapedOrId, () => 1)).toEqualTypeOf<
+      Result<number, InvalidId>
+    >()
+    expectTypeOf<PartsGuard<{ name: string; message: string }>>().toBeUnknown()
+    // @ts-expect-error - a Promise member is still refused
+    collect({ name: 'n', message: 'm', saved: pending }, () => 1)
+    // @ts-expect-error - and a build's own value may not fit Error as a whole
+    collect({ name: nameOf('a'), message: nameOf('b') }, (parts) => parts)
+  })
+
+  it('a generic function over collect with a build repeats its constraint, Parts and PartsGuard', () => {
+    const countKeys = <P extends Parts & PartsGuard<P>>(parts: P) =>
+      collect(parts, (all) => Object.keys(all).length)
+    void countKeys({ name: nameOf('a'), message: nameOf('b') })
+    // @ts-expect-error - a Promise part
+    void countKeys({ p: pending })
+  })
+
+  it('a plain member with a symbol index signature adds Error, and a marked Success with one adds nothing', () => {
+    expectTypeOf(collect({ x: bySymbol })).toEqualTypeOf<
+      Result<{ readonly x: Record<symbol, unknown> }, Error>
+    >()
+    expectTypeOf(collect({ x: byAnyKey })).toEqualTypeOf<
+      Result<{ readonly x: Record<PropertyKey, unknown> }, Error>
+    >()
+    expectTypeOf(collect([id('a'), bySymbol])).toEqualTypeOf<
+      Result<readonly [Id, Record<symbol, unknown>], InvalidId | Error>
+    >()
+    expectTypeOf(collect([byAnyKey].slice())).toEqualTypeOf<
+      Result<readonly Record<PropertyKey, unknown>[], Error>
+    >()
+    expectTypeOf(collect({ id: id('a'), x: bySymbol }, () => 1)).toEqualTypeOf<
+      Result<number, InvalidId | Error>
+    >()
+    expectTypeOf(collect({ x: byAnyKey }, () => 1)).toEqualTypeOf<
+      Result<number, Error>
+    >()
+    expectTypeOf(collect({ x: markedBySymbol }, () => 1)).toEqualTypeOf<
+      Result<number, InvalidId>
+    >()
+    expectTypeOf(collect({ x: markedByAnyKey }, () => 1)).toEqualTypeOf<
+      Result<number, InvalidId>
+    >()
+  })
+
+  it('an all-optional member, and one a plain Error fits, add Error to the error type', () => {
+    expectTypeOf(collect({ id: id('a'), o: allOptional })).toEqualTypeOf<
+      Result<
+        { readonly id: Id; readonly o: { nick?: string } },
+        InvalidId | Error
+      >
+    >()
+    expectTypeOf(collect({ id: id('a'), o: messageOnly })).toEqualTypeOf<
+      Result<
+        { readonly id: Id; readonly o: { message: string } },
+        InvalidId | Error
+      >
+    >()
+  })
+
+  it('a branded tuple reads as an object type with its positions mapped, not as a tuple', () => {
+    const r = collect(brandedPair)
+    if (isFailure(r)) return
+    expectTypeOf(r[0]).toEqualTypeOf<Id>()
+    expectTypeOf(r[1]).toEqualTypeOf<Count>()
+    expectTypeOf(r).not.toEqualTypeOf<readonly [Id, Count]>()
+  })
+
+  it('accepts a Record that is generic in its keys', () => {
+    const ids = <K extends string>(parts: Record<K, Result<Id, InvalidId>>) =>
+      collect(parts)
+    expectTypeOf(ids({ a: id('a') })).toEqualTypeOf<
+      Result<{ readonly a: Id }, InvalidId>
+    >()
+  })
+
+  it('a generic function that does not repeat the guard judges no parts', () => {
+    const open = <P extends Parts>(parts: P) => collect(parts)
+    void open({ p: pending })
+    const guarded = <P extends Parts & CollectGuard<P>>(parts: P) =>
+      collect(parts)
+    // @ts-expect-error - a Promise part
+    void guarded({ p: pending })
   })
 
   it('an any part makes the whole result any', () => {
@@ -386,6 +640,14 @@ describe('collect with a build step', () => {
       }>()
       return 0
     })
+  })
+
+  it('code generic in a part type does not resolve collect with a build: Failed stays unresolved', () => {
+    function lens<V>(rs: Result<V, InvalidId>[]): Result<number, InvalidId> {
+      // @ts-expect-error - Failed<Result<V, InvalidId>[]> is not assignable to InvalidId
+      return collect(rs, (xs) => xs.length)
+    }
+    void lens
   })
 
   it('a build that returns any makes the whole result any', () => {
@@ -532,14 +794,6 @@ describe('attempt', () => {
     })
   })
 
-  it('code generic in a part type does not resolve collect with a build', () => {
-    function lens<V>(rs: Result<V, InvalidId>[]): Result<number, InvalidId> {
-      // @ts-expect-error - Collected and Failed stay unresolved for a generic V
-      return collect(rs, (xs) => xs.length)
-    }
-    void lens
-  })
-
   it('an E whose class inherits members refuses a plain Error Result', () => {
     class DomainError extends Error {
       readonly code: string = 'x'
@@ -660,10 +914,10 @@ describe('attempt', () => {
     >().toEqualTypeOf<'This callback returns a Promise (or thenable) — resolve it first with promise/resultify or call/resultify, then compose with .then()'>()
     expectTypeOf<
       NotAGenerator<ReturnType<typeof generatorBody>>
-    >().toEqualTypeOf<'This body returns a generator — attempt runs its body to completion, so write a plain function'>()
+    >().toEqualTypeOf<'This callback returns a generator — its body would run later, outside this call, so write a plain function'>()
     expectTypeOf<
       NotAGenerator<ReturnType<typeof asyncGeneratorBody>>
-    >().toEqualTypeOf<'This body returns a generator — attempt runs its body to completion, so write a plain function'>()
+    >().toEqualTypeOf<'This callback returns a generator — its body would run later, outside this call, so write a plain function'>()
   })
 
   it('refuses a body whose return type is a union with a thenable or generator member', () => {
@@ -765,25 +1019,96 @@ describe('attempt', () => {
     void viaVariable
   })
 
-  it('does not refuse a type a Promise or a generator fits without being one, however it is given', () => {
-    // Each of these compiles: the guard checks T, and these types fit a Promise.
-    attempt<unknown>(async () => 1)
-    attempt<object>(async () => 1)
-    attempt<{}>(async () => 1) // eslint-disable-line @typescript-eslint/no-empty-object-type -- the case under test
+  it('accepts, in the types, a Promise or a generator given as any, as void or as an iterator: the run-time check refuses them', () => {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the case under test
     attempt<any>(async () => 1)
-    attempt<object>(function* () {
-      yield 1
-    })
     attempt(function* (): IterableIterator<number> {
-      yield 1
-    })
-    tryCatch(function* () {
       yield 1
     })
     // eslint-disable-next-line @typescript-eslint/no-misused-promises -- the case under test: an async body typed as returning void
     const widened: (take: Take<Error>) => void = async () => {}
     attempt(widened)
+  })
+
+  it('refuses a body typed as a type an Error fits, however it is given: unknown, object, {}', () => {
+    // @ts-expect-error - unknown may be an Error
+    attempt<unknown>(async () => 1)
+    // @ts-expect-error - object may be an Error
+    attempt<object>(async () => 1)
+    // @ts-expect-error - {} may be an Error
+    attempt<{}>(async () => 1) // eslint-disable-line @typescript-eslint/no-empty-object-type -- the case under test
+    // @ts-expect-error - object may be an Error, and a generator fits it
+    attempt<object>(function* () {
+      yield 1
+    })
+    // @ts-expect-error - a body typed as returning unknown
+    attempt((take) => JSON.parse(take(id('a'))) as unknown)
+    expectTypeOf<
+      AttemptGuard<unknown>
+    >().toEqualTypeOf<'This body may return an Error, which attempt cannot tell from its own Failure — take() each part, and return a type no Error fits (not unknown, a dictionary, an all-optional object or { message: string }, but for example a Map or an object with a required member Error lacks), or use collect with a build'>()
+    expectTypeOf<AttemptGuard<number>>().toBeUnknown()
+  })
+
+  it('refuses a body typed as a dictionary, an all-optional object or a type a plain Error fits, and accepts the ways out', () => {
+    // @ts-expect-error - an index-signature type
+    attempt((take): Record<string, Id> => ({ a: take(id('a')) }))
+    // @ts-expect-error - Object.fromEntries returns one
+    attempt((take) => Object.fromEntries([['a', take(id('a'))]]))
+    // @ts-expect-error - an all-optional object
+    attempt((take): { nick?: Id } => ({ nick: take(id('a')) }))
+    // @ts-expect-error - a plain Error has a message
+    attempt((take) => ({ message: take(nameOf('a')) }))
+
+    const wrapped = attempt((take) => {
+      const byKey: Record<string, Id> = { a: take(id('a')) }
+      return { byKey }
+    })
+    expectTypeOf(wrapped).toEqualTypeOf<
+      Result<{ byKey: Record<string, Id> }, Error>
+    >()
+    const asMap = attempt((take) => new Map([['a', take(id('a'))]]))
+    expectTypeOf(asMap).toEqualTypeOf<Result<Map<string, Id>, Error>>()
+    expectTypeOf(collect(idsByKey)).toEqualTypeOf<
+      Result<{ readonly [x: string]: Id }, InvalidId>
+    >()
+    expectTypeOf(
+      collect({ nick: id('a') }, ({ nick }): { nick?: Id } => ({ nick })),
+    ).toEqualTypeOf<Result<{ nick?: Id }, InvalidId>>()
+    expectTypeOf(
+      collect({ id: id('a') }, ({ id }): Record<string, Id> => ({ a: id })),
+    ).toEqualTypeOf<Result<Record<string, Id>, InvalidId>>()
+    expectTypeOf(
+      collect({ m: nameOf('a') }, ({ m }) => ({ message: m })),
+    ).toEqualTypeOf<Result<{ message: string }, InvalidName>>()
+  })
+
+  it('refuses a generator function given to tryCatch or to collect as build', () => {
+    // @ts-expect-error - its body would run on next(), outside the try
+    tryCatch(function* () {
+      yield 1
+    })
+    // @ts-expect-error - a plain function that returns a generator too
+    tryCatch(() => [1][Symbol.iterator]() as unknown as Generator<number>)
+    // @ts-expect-error - a generator build is refused, as a generator body is
+    collect({ n: count(1) }, function* ({ n }) {
+      yield n
+    })
+    // @ts-expect-error - an async generator build too
+    collect({ n: count(1) }, async function* ({ n }) {
+      yield n
+    })
+  })
+
+  it('refuses a build that only returns an Error, and accepts one that always throws', () => {
+    // @ts-expect-error - a Success can never be an Error
+    collect({ n: count(1) }, () => new InvalidName('x'))
+    // @ts-expect-error - also when it is a Failure
+    collect({ n: count(1) }, () => failure(new InvalidName('x')))
+    expectTypeOf(
+      collect({ n: count(1) }, (): never => {
+        throw new InvalidName('x')
+      }),
+    ).toEqualTypeOf<Result<never, InvalidCount>>()
   })
 
   it('accepts a body that returns a plain array, an iterator that does not declare the full generator protocol, or an any', () => {
@@ -793,40 +1118,51 @@ describe('attempt', () => {
     expectTypeOf(values).toEqualTypeOf<
       Result<ReturnType<number[]['values']>, Error>
     >()
-    const parsed = attempt((take) => JSON.parse(take(id('a'))) as unknown)
-    expectTypeOf(parsed).toEqualTypeOf<Result<unknown, Error>>()
     // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-return -- the case under test: an any result
     const loosely = attempt((take) => JSON.parse(take(id('a'))))
     expectTypeOf(loosely).toBeAny()
   })
 
-  it("with explicit type arguments the body's Error is not in the result, and isFailure narrows it to E", () => {
-    const r = attempt<Result<Id, InvalidName>, InvalidId>((take) =>
+  it('refuses a body that returns a Result, with or without type arguments: take() it instead', () => {
+    // @ts-expect-error - the body's value may be an Error
+    attempt<Result<Id, InvalidName>, InvalidId>((take) =>
       take(id('a')) === 'a'
         ? failure(new InvalidName('x'))
         : success(take(id('b'))),
     )
-    expectTypeOf(r).toEqualTypeOf<Result<Result<Id, InvalidName>, InvalidId>>()
-    // The Failure is an InvalidName at run time, and the type says InvalidId.
-    if (isFailure(r)) expectTypeOf(r.kind).toEqualTypeOf<'InvalidId'>()
+    const viaTake = attempt<Id, InvalidId | InvalidName>((take) =>
+      take(id('a')) === 'a'
+        ? take(failure(new InvalidName('x')))
+        : take(id('b')),
+    )
+    expectTypeOf(viaTake).toEqualTypeOf<Result<Id, InvalidId | InvalidName>>()
   })
 
-  it('under an annotation whose value type admits an Error, a returned Failure of another type compiles', () => {
+  it('under an annotation whose value type admits an Error, a returned Failure is refused', () => {
     const from = (raw: string): Result<unknown, InvalidId> =>
+      // @ts-expect-error - the body returns an Error
       attempt((take) => {
         take(id(raw))
         return failure(new InvalidName('x'))
       })
-    expectTypeOf(from).returns.toEqualTypeOf<Result<unknown, InvalidId>>()
+    void from
   })
 
-  it('a generic function over attempt repeats the constraint with NotAPromise and NotAGenerator', () => {
-    const wrap = <T extends NotAPromise<T> & NotAGenerator<T>>(
-      body: (take: Take<Error>) => T,
-    ) => attempt(body)
+  it('a generic function over attempt repeats its constraint, AttemptGuard', () => {
+    const wrap = <T extends AttemptGuard<T>>(body: (take: Take<Error>) => T) =>
+      attempt(body)
     expectTypeOf(wrap((take) => take(id('a')))).toEqualTypeOf<
       Result<Id, Error>
     >()
+  })
+
+  it('refuses a body that returns a bare type parameter, which tryCatch and build accept', () => {
+    const pass = <T>(raw: T) => {
+      // @ts-expect-error - an unresolved T cannot be judged
+      attempt(() => raw)
+      return [tryCatch(() => raw)(), collect({ n: count(1) }, () => raw)]
+    }
+    void pass
   })
 
   it('take works inside a list map and a Maybe map callback', () => {
