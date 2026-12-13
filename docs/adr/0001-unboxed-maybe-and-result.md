@@ -1312,19 +1312,22 @@ measurements.
 
 The #115 amendment left the open type questions about `collect`,
 `attempt`/`take` and `tryCatch` on ticket 120, seventeen items found in
-the review of #115's change. The owner ruled on each through the question
-tool, with each hole shown as compiling code
-(`prototypes/120/holes.ts`). The items keep the ticket's numbers.
+the review of #115's change. The owner ruled on items 1 to 13 and 17
+through the question tool, with each hole shown as compiling code
+(`prototypes/120/holes.ts`), and on two more questions from the review of
+this change (`prototypes/120/review-1.ts`); items 14 to 16 were fixed as
+the ticket wrote them. The items keep the ticket's numbers.
 
 Tightened:
 
 - **1. A plain part that may hold an Error.** `Failed` gives `Error` for a
   plain part (not a `Result` arm) whose type `success` would refuse, by
   `NotPossiblyAnError`'s tests: `unknown`, `object`, `{}`, an
-  index-signature type, a type a plain `Error` fits.
+  index-signature type, an all-optional object, a type a plain `Error` fits
+  (`{ message: string }`).
   `collect({ id, x: unknownValue })` is `Result<…, InvalidId | Error>`.
-  A primitive, a nullish value, `void` and an object type with members an
-  `Error` lacks add nothing, and neither does a `Result` part, whatever its
+  A primitive, a nullish value, `void` and an object type with a required
+  member an `Error` lacks add nothing, and neither does a `Result` part, whatever its
   value type.
 - **2. An `attempt` body whose value may be an Error.** `attempt`'s `T` is
   guarded by `AttemptGuard`: `NotAPromise`, `NotAGenerator`, and
@@ -1332,13 +1335,24 @@ Tightened:
   returns `unknown`, `object` or a `Result` is refused, with or without
   type arguments, and so is `return failure(…)` under an annotation whose
   value type admits it. `any` passes, as it does through `success`.
+  The same tests refuse ordinary bodies that #115 accepted: a dictionary
+  (`Record<string, Id>`, `Object.fromEntries(…)`), an all-optional object
+  (`{ nick?: Id }`) and a type a plain `Error` fits (`{ message: string }`).
+  Asked about these in the review, the owner kept the refusal: one rule for
+  `success` and `attempt`. The ways out are a `Map`, an object with a
+  required member an `Error` lacks (`{ byKey }`), `collect` on the
+  dictionary of parts itself, or a `build` that returns such a type, which
+  `collect` accepts.
 - **4. A Promise part.** `collect` refuses a part that is a Promise or
   another thenable, in an object of parts, a tuple or a list, through
-  `CollectGuard`, with `NotAPromise`'s fix. An `any` part is not judged.
+  `CollectGuard`, with `NotAPromise`'s fix. Each member is judged on its
+  own, so an `unknown` or `any` sibling hides no Promise; a member that is
+  itself typed `unknown` or `any` is not judged.
 - **9. An Error-shaped object of parts.** `CollectGuard` refuses parts
   whose unboxed value, their `Collected` type, fits `Error`
   (`collect({ name: 'n', message: 'm', level: 1 })`), as `success` and
-  `map` refuse such a value. A `build` whose return type fits `Error` as a
+  `map` refuse such a value, and each arm of a union of parts on its own.
+  A `build` whose return type fits `Error` as a
   whole is refused with `map`'s message, an always-failing `build`
   (`() => failure(…)`) included; one typed `never` (it always throws) or
   `any` is not.
@@ -1348,13 +1362,26 @@ Tightened:
   (by `Object.prototype.toString`, so a generator of another realm counts
   too), whatever the type says: an `async` body typed as returning `void`,
   `attempt<any>(async …)`, a `function*` annotated as returning an
-  iterator. A read that throws counts as neither. A hand-written lazy
-  iterator stays open. On a follow-up question, the owner chose what
-  happens to a refused native Promise: `attempt` attaches a rejection
-  handler that drops its own leave token and rethrows anything else, so
-  that rejection is still reported as unhandled. Another thenable is left
+  iterator. A read that throws counts as neither, and so does an `Error`,
+  which is a Failure. A lazy iterator, hand-written or a built-in iterator
+  helper, stays open. On a follow-up question, the owner chose what
+  happens to a refused native Promise: `attempt` drops its rejection with
+  its own leave token and nothing else. It attaches the handler for that,
+  which rethrows any other reason, only once its own `take` has met a
+  Failure: the rethrow comes from a derived Promise, so attaching it always
+  would report a rejection that the Promise's holder handles. That still
+  happens to a Promise refused by an `attempt` whose `take` has met a
+  Failure, when it rejects with something else. Another thenable is left
   alone, as calling its `then` runs caller code, and so is a `build`'s
-  Promise, which carries no token.
+  Promise.
+- **The leave of an enclosing `attempt`.** An async `build`, or an inner
+  `attempt`'s async body, can call an enclosing `attempt`'s `take` after
+  the `TypeError`. The Promise then rejects with that `attempt`'s token,
+  which neither drops, so an unhandled rejection is reported, as it was
+  before this change. The question above had said that a `build`'s Promise
+  carries no token, which is wrong for this case. Asked again in the review,
+  the owner kept it as it is: dropping it needs tracking shared between
+  nested calls, for a mistake the `TypeError` already reports.
 - **3 and 11, in the types.** `tryCatch`'s `fn` and `collect`'s `build`
   get `NotAGenerator`, as `attempt`'s body has it. Its message now fits
   all three. It is shaped like `NotAPromise`, so that a type parameter
@@ -1365,7 +1392,9 @@ Tightened:
   element type's: a branded list's brand and an extra member drop out of
   both. A tuple keeps its positions: one of fixed length, or one with an
   element before or after its rest element (`[A?, ...B[]]`,
-  `[...B[], A]`).
+  `[...B[], A]`). A branded or intersected tuple stays, as before, an
+  object type with the tuple's members mapped: its positions keep their
+  types, but it is not the plain readonly tuple.
 
 Recorded as non-goals, as documented:
 
@@ -1410,11 +1439,14 @@ Costs, measured in the suite:
 - A generic function over `collect` repeats `CollectGuard`
   (`<P extends Parts & CollectGuard<P>>`), as one over `attempt` repeats
   `AttemptGuard`; the consumer declaration-emit test's `wrapped` does, and
-  still emits.
+  still emits. One that does not repeat it still compiles, over an
+  unresolved type of parts, and then nothing judges its callers' parts.
 - `attempt<unknown>`, a body typed as returning `unknown`
-  (`JSON.parse(raw) as unknown`) and a body that returns a `Result` no
-  longer compile; the run-time tests that exercise those bodies call
+  (`JSON.parse(raw) as unknown`), a body that returns a `Result`, and one
+  that returns a dictionary, an all-optional object or a type a plain
+  `Error` fits no longer compile; the run-time tests that exercise those bodies call
   `attempt` through a cast.
-- An object of parts with an index signature of `unknown` gains `Error` in
-  its error type.
+- An object of parts with an index signature of `unknown`, and one with an
+  all-optional member or a member a plain `Error` fits, gains `Error` in its
+  error type.
 - `AttemptGuard` and `CollectGuard` join `/result`'s type exports.

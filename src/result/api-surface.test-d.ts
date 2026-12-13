@@ -194,7 +194,7 @@ describe('fan-in type exports', () => {
     expectTypeOf<AttemptGuard<number>>().toBeUnknown()
     expectTypeOf<
       AttemptGuard<unknown>
-    >().toEqualTypeOf<'This body may return an Error, which attempt cannot tell from its own Failure — take() each part and return a plain value'>()
+    >().toEqualTypeOf<'This body may return an Error, which attempt cannot tell from its own Failure — take() each part, and return a type no Error fits (not unknown or a dictionary, but for example a Map or an object with a required member Error lacks)'>()
   })
 
   it('NotAGenerator names the fix for a callback that returns a generator', () => {

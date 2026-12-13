@@ -1019,7 +1019,9 @@ export type Parts =
  * readonly list of its unboxed element type:
  * `Result<Position, InvalidCoordinate>[]` as `readonly Position[]`, and so
  * does one intersected with another type (a branded list) or an `Array`
- * subclass, whose other members drop out. In code generic in a part's value
+ * subclass, whose other members drop out. A tuple intersected with another
+ * type (a branded tuple) reads as an object type with the tuple's own
+ * members mapped, its methods included, not as a tuple. In code generic in a part's value
  * type, the unboxed value of that part does not resolve:
  * `function all<V>(rs: Result<V, InvalidId>[]): Result<readonly V[], InvalidId>
  * { return collect(rs) }` does not compile, and generic code casts. See
@@ -1050,7 +1052,8 @@ type IsTuple<P extends readonly unknown[]> = number extends P['length']
  * The error type of `collect(parts)`: the union of the error types of its
  * parts, and `Error` for each plain part whose type may hold one, as
  * {@link NotPossiblyAnError} judges it (`unknown`, `object`, `{}`, an
- * index-signature type). A list that is not a tuple contributes its element
+ * index-signature type, an all-optional object, a type a plain `Error` fits
+ * such as `{ message: string }`). A list that is not a tuple contributes its element
  * type's errors only. In code generic in a part's value or error type it does
  * not resolve:
  * `function lens<V>(rs: Result<V, InvalidId>[]): Result<number, InvalidId> {
@@ -1088,7 +1091,7 @@ type DeclaredErrors<P> = {
    `Success`) may hold an `Error`. */
 type PartError<M> =
   | ErrorOf<M>
-  | (0 extends 1 & M
+  | (IsAny<M> extends true
       ? never
       : [PlainArms<M>] extends [never]
         ? never
@@ -1106,34 +1109,62 @@ type PlainArms<M> =
       : never
     : never
 
-/* The members of an object of parts or a list, with each `any` member left
-   out. */
+/* The types of the members of an object of parts or a list, each through
+   `Judged` on its own, so that one member's type does not absorb another's:
+   the elements of a tuple, or the declared members and then those of the
+   string and number index signatures, as in `Failed`. */
 type MembersOf<P> = P extends readonly unknown[]
-  ? 0 extends 1 & P[number]
-    ? never
-    : P[number]
-  : { [K in keyof P]: 0 extends 1 & P[K] ? never : P[K] }[keyof P]
+  ? IsTuple<P> extends true
+    ? { [K in keyof P]: Judged<P[K]> }[number]
+    : Judged<P[number]>
+  : | JudgedMembers<P>[keyof JudgedMembers<P>]
+    | (string extends keyof P ? Judged<P[string & keyof P]> : never)
+    | (number extends keyof P ? Judged<P[number & keyof P]> : never)
+
+type JudgedMembers<P> = {
+  [
+    K in keyof P as string extends K ? never : number extends K ? never : K
+  ]: Judged<P[K]>
+}
+
+/* A member's type, or `never` for `any` and `unknown`, of which nothing is
+   known. */
+type Judged<M> = unknown extends M ? never : M
 
 /**
  * Rejects parts unsuited to `collect`, surfacing the diagnostic as a
  * readable string, and is `unknown` for any other parts. Two shapes are
  * rejected, each with its own message:
  *
- * - a member is a Promise or another thenable (an `any` member is not
- *   judged), as {@link NotAPromise} rejects a callback's;
- * - the parts unboxed, their {@link Collected} type, fit `Error`, so their
- *   `Success` could not be told from a `Failure`, as {@link NotAResult}
- *   rejects a callback's.
+ * - a member is a Promise or another thenable, as {@link NotAPromise}
+ *   rejects a callback's. Each member is judged on its own, and one typed
+ *   `any` or `unknown` passes;
+ * - the parts unboxed, their {@link Collected} type, fit `Error`, as
+ *   {@link NotAResult} rejects a callback's. Each arm of a union of parts is
+ *   judged on its own.
  *
- * A generic function over `collect` repeats it:
- * `<P extends Parts & CollectGuard<P>>`.
+ * An unresolved type of parts passes: in `<P extends Parts>(parts: P)`, and in
+ * a function generic only in the keys, over `Record<K, Promise<Id>>`, nothing
+ * is judged. A generic function over `collect` repeats the guard,
+ * `<P extends Parts & CollectGuard<P>>`, so that its callers' parts are.
  */
 export type CollectGuard<P> =
   HasThenableArm<MembersOf<P>> extends true
     ? 'A part is a Promise (or thenable) — resolve it first with promise/resultify or call/resultify, then compose with .then()'
-    : [Collected<P>] extends [Error]
+    : HasErrorShapedArm<P> extends true
       ? 'These parts unboxed fit Error, so their Success could not be told from a Failure — see docs/adr/0001-unboxed-maybe-and-result.md'
       : unknown
+
+/* True when any arm of a union of parts unboxes to a type that fits
+   `Error`. */
+type HasErrorShapedArm<P> = [
+  Extract<
+    P extends unknown ? ([Collected<P>] extends [Error] ? true : false) : never,
+    true
+  >,
+] extends [never]
+  ? false
+  : true
 
 /* Rejects a `build` that always returns an `Error`, with `map`'s message.
    `never` (a `build` that always throws) and `any` are not rejected, and
@@ -1179,12 +1210,14 @@ const promiseThen: (
 /* Whether `value` is a thenable (an object or function with a callable
    `then`) or a generator object, sync or async (by its `Symbol.toStringTag`,
    as `Object.prototype.toString` reads it, so a generator of another realm
-   counts too). Reads `then` and `Symbol.toStringTag`, running a getter or a
-   Proxy trap; a read that throws counts as neither. */
+   counts too). An `Error` is neither: it is a Failure. Reads the prototype,
+   `then` and `Symbol.toStringTag`, running a getter or a Proxy trap; a read
+   that throws counts as neither. */
 function isDeferred(value: unknown): boolean {
   if (
     (typeof value !== 'object' && typeof value !== 'function') ||
-    value === null
+    value === null ||
+    isError(value)
   ) {
     return false
   }
@@ -1260,8 +1293,11 @@ function firstFailure(parts: object): Error | undefined {
  * argument does not compile. `build` must return a plain value or a Result
  * at once: a `build` whose type returns a Promise or a generator, or only an
  * `Error`, is refused in the types, and a returned thenable or generator
- * object, whatever the type says, throws a `TypeError`; the Promise is left
- * as it is, not awaited.
+ * object, whatever the type says, throws a `TypeError`, unless it is an
+ * `Error`, which is a Failure. The Promise is left as it is, not awaited. For
+ * example, an async `build` inside an {@link attempt} that calls its `take`
+ * on a Failure rejects with that `attempt`'s leave, and that rejection goes
+ * unhandled unless something handles it.
  *
  * `attempt` is the imperative counterpart.
  */
@@ -1373,14 +1409,18 @@ type NotPossiblyAFailure<T> = [Extract<T, Error>] extends [never]
     : BodyMayBeAnError
 
 type BodyMayBeAnError =
-  'This body may return an Error, which attempt cannot tell from its own Failure — take() each part and return a plain value'
+  'This body may return an Error, which attempt cannot tell from its own Failure — take() each part, and return a type no Error fits (not unknown or a dictionary, but for example a Map or an object with a required member Error lacks)'
 
 /**
  * The guard on an `attempt` body's value type `T`: {@link NotAPromise},
  * {@link NotAGenerator}, and a rejection of a type that may hold an `Error`,
  * as {@link NotPossiblyAnError} judges it (`unknown`, `object`, `{}`, a
- * union with an `Error` member, a `Result`), whose diagnostic names `take`.
- * `any` passes. An unresolved type parameter is rejected, so a generic
+ * union with an `Error` member, a `Result`, an index-signature type such as
+ * `Record<string, Id>`, an all-optional object, a type a plain `Error` fits
+ * such as `{ message: string }`), whose diagnostic names `take`. A `Map`, an
+ * object with a required member an `Error` lacks (`{ byKey }`), and `any`
+ * pass; {@link collect} accepts a dictionary of parts, and a `build` that
+ * returns one of the last three types. An unresolved type parameter is rejected, so a generic
  * function over `attempt` repeats it, `<T extends AttemptGuard<T>>`, or
  * casts.
  */
@@ -1427,8 +1467,9 @@ const tokenOwnedBy = Leave.ownedBy
 
 /* For a refused `value` that is a native Promise (one with a Promise's
    internal slot, of any realm), attaches a rejection handler that drops the
-   leave of the `attempt` that `owner` names and rethrows anything else, so
-   that rejection still goes unhandled and is reported. Calls the
+   leave of the `attempt` that `owner` names and rethrows anything else. The
+   rethrow is reported as unhandled even when the Promise's holder handles
+   it, so `attempt` calls this only once its own `take` has thrown. Calls the
    `Promise.prototype.then` captured when the module loaded, which reads the
    Promise's `constructor` (a getter or a species runs). Anything else,
    another thenable or a generator, is left alone, and so is a Promise on
@@ -1474,13 +1515,22 @@ function dropOwnLeave(value: unknown, owner: object): void {
  * `body` must return a plain value at once, checked in the types by
  * {@link AttemptGuard}: an inline `async` arrow or function, an inline
  * `function*` with no return annotation, and a body whose value may be an
- * `Error` (`unknown`, a `Result`, `attempt<unknown>`) are refused, and so is
- * a body that returns an unresolved type parameter. Whatever the type says, a
- * returned thenable or generator object throws a `TypeError`. The Promise is
- * not awaited: when it is a native Promise, its rejection with this
- * `attempt`'s leave is dropped, and any other rejection goes unhandled and
- * is reported as before. A hand-written lazy iterator is neither, and
- * a `take` in it runs after `attempt` has returned.
+ * `Error` (`unknown`, a `Result`, `attempt<unknown>`, a dictionary such as
+ * `Record<string, Id>`, an all-optional object, `{ message: string }`) are
+ * refused, and so is a body that returns an unresolved type parameter. For a
+ * dictionary, return a `Map` or an object that holds it (`{ byKey }`), or
+ * give the dictionary of parts to {@link collect}. Whatever the type says, a
+ * returned thenable or generator object throws a `TypeError`, unless it is an
+ * `Error`. A lazy iterator, hand-written or built in (`values().map(…)`), is
+ * neither, and a `take` in it runs after `attempt` has returned.
+ *
+ * The refused Promise is not awaited. When it is a native Promise, its
+ * rejection with this `attempt`'s leave is dropped. Any other rejection is
+ * left to whoever holds the Promise, and goes unhandled when nobody handles
+ * it: for example, the leave of an enclosing `attempt` whose `take` an async
+ * body calls. When this `attempt`'s `take` has met a Failure and the Promise
+ * rejects with something else, that rejection is reported as unhandled even
+ * if its holder handles it.
  *
  * `collect` is the declarative counterpart.
  */
@@ -1488,8 +1538,18 @@ export function attempt<T extends AttemptGuard<T>, E extends Error = Error>(
   body: (take: Take<E>) => T,
 ): Result<T, E> {
   const owner = {}
+  /* Whether `take` has thrown, and the value refused before it did. */
+  const state: { left: boolean; refused: unknown } = {
+    left: false,
+    refused: undefined,
+  }
   const take = ((part: unknown): unknown => {
     if (isError(part)) {
+      state.left = true
+      if (state.refused !== undefined) {
+        dropOwnLeave(state.refused, owner)
+        state.refused = undefined
+      }
       // eslint-disable-next-line @typescript-eslint/only-throw-error -- the token is deliberately not an Error: no Error check mistakes it for a Failure
       throw new Leave(owner, part)
     }
@@ -1503,7 +1563,8 @@ export function attempt<T extends AttemptGuard<T>, E extends Error = Error>(
     throw thrown
   }
   if (isDeferred(value)) {
-    dropOwnLeave(value, owner)
+    if (state.left) dropOwnLeave(value, owner)
+    else state.refused = value
     throw new TypeError(
       'attempt requires its body to return a plain value, not a Promise, a thenable or a generator',
     )

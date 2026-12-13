@@ -1038,6 +1038,12 @@ describe('a body or build that returns a Promise, a thenable or a generator', ()
     expect(unguarded(() => hostile)).toBe(hostile)
   })
 
+  it('an Error with a then is a Failure, not a thenable', () => {
+    const odd = Object.assign(new InvalidId('odd'), { then: () => undefined })
+    expect(collect({ n: count(1) }, (): unknown => odd)).toBe(odd)
+    expect(unguarded(() => odd)).toBe(odd)
+  })
+
   it('a leave still wins over the check: a take given a Failure returns that Failure', () => {
     const bad = new InvalidId('bad')
     expect(

@@ -113,22 +113,32 @@ later is required.
   runs a body whose `take` unboxes a part or leaves the `attempt` with the
   part's Failure. Limits: see the docblocks and ADR 0001 (#120).
   - A plain part whose type may hold an `Error` (`unknown`, `object`, `{}`,
-    an index signature) adds `Error` to `collect`'s error type.
+    an index signature, an all-optional object, or a type a plain `Error`
+    fits, such as `{ message: string }`) adds `Error` to `collect`'s error
+    type.
   - `collect` refuses, in the types, a Promise or other thenable part, and
     parts whose unboxed value fits `Error` (`{ name, message, … }`); its
     `build` refuses a generator function and a return type that is only an
     `Error`. A non-tuple list, a branded list and an `Array` subclass among
     them, reads as `readonly V[]`.
   - `attempt` refuses, in the types, a body whose value may be an `Error`
-    (`unknown`, `object`, a `Result`): `take()` each part instead.
+    (`unknown`, `object`, a `Result`): `take()` each part instead. That
+    includes a dictionary (`Record<string, Id>`, `Object.fromEntries(…)`), an
+    all-optional object and a type a plain `Error` fits
+    (`{ message: string }`): return a `Map` or an object with a required
+    member an `Error` lacks (`{ byKey }`), or use `collect`.
   - At run time, `attempt` and `collect`'s `build` throw a `TypeError`
     when they get back a thenable or a generator object, whatever the type
-    says.
+    says. `attempt` drops a refused native Promise's rejection with its own
+    leave; an enclosing `attempt`'s leave stays an unhandled rejection.
   - A generic function over either repeats its guard:
     `<P extends Parts & CollectGuard<P>>`, `<T extends AttemptGuard<T>>`.
-- **Breaking:** `tryCatch` refuses, in the types, a generator function
-  (`tryCatch(function* () { … })`): its body would run on the first
-  `next()`, outside the `try`.
+- **Breaking:** `tryCatch` refuses, in the types, a function whose return
+  type is, or is shaped like, a generator (`tryCatch(function* () { … })`,
+  `tryCatch(() => gen())`, and under lib ES2022 one that returns an iterator
+  class declaring `next`, `return`, `throw` and a `[Symbol.iterator]()` that
+  returns itself): its body would run on the first `next()`, outside the
+  `try`.
 - **Breaking:** TypeScript 5.4 or later is required, for `NoInfer` on the
   phantom position of `success` and `failure`.
 - **Breaking:** `success` rejects, at any site and with or without type
