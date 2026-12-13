@@ -58,6 +58,14 @@ declare const objectValue: Result<object, InvalidId>
 declare const pending: Promise<Result<Id, InvalidId>>
 declare const asDictionary: Record<string, Result<Count, InvalidCount>>
 declare const asObject: object
+declare const resultOrMessage:
+  Result<Id, InvalidId | InvalidCount> | { message: string }
+declare const listWithId: Result<Count, InvalidCount>[] & {
+  id: Result<Id, InvalidId>
+}
+declare const tupleWithId: [Result<Count, InvalidCount>] & {
+  id: Result<Id, InvalidId>
+}
 // eslint-disable-next-line @typescript-eslint/no-empty-object-type -- the case under test: a part typed {}
 declare const asEmpty: {}
 declare const asVoid: void
@@ -566,6 +574,21 @@ describe('collect', () => {
     >()
   })
 
+  it('a part with Failure arms and a plain arm that may hold an Error keeps its errors next to Error', () => {
+    expectTypeOf(collect({ x: resultOrMessage })).toEqualTypeOf<
+      Result<
+        { readonly x: Id | { message: string } },
+        InvalidId | InvalidCount | Error
+      >
+    >()
+    expectTypeOf(collect([resultOrMessage])).toEqualTypeOf<
+      Result<
+        readonly [Id | { message: string }],
+        InvalidId | InvalidCount | Error
+      >
+    >()
+  })
+
   it('an all-optional member, and one a plain Error fits, add Error to the error type', () => {
     expectTypeOf(collect({ id: id('a'), o: allOptional })).toEqualTypeOf<
       Result<
@@ -595,6 +618,88 @@ describe('collect', () => {
     expectTypeOf(ids({ a: id('a') })).toEqualTypeOf<
       Result<{ readonly a: Id }, InvalidId>
     >()
+  })
+
+  it('a declared member does not resolve in code generic in the keys', () => {
+    type IdResult = Result<Id, InvalidId>
+    const intersected = <K extends string>(
+      r: Record<K, IdResult> & { id: IdResult },
+    ) =>
+      collect(r, (x) => {
+        // @ts-expect-error - Collected of an unresolved type has no `id`
+        void x.id
+        return 0
+      })
+    const inKeys = <K extends string>(r: Record<K | 'id', IdResult>) =>
+      collect(r, (x) => {
+        // @ts-expect-error - nor here
+        void x.id
+        return 0
+      })
+    const guarded = <P extends Parts & { id: IdResult } & PartsGuard<P>>(
+      r: P,
+    ) =>
+      collect(r, (x) => {
+        // @ts-expect-error - nor with the guard a generic function repeats
+        void x.id
+        return 0
+      })
+    void [intersected, inKeys, guarded]
+  })
+
+  it('a constraint on the object branch of Parts reads that member in generic code', () => {
+    type IdResult = Result<Id, InvalidId>
+    const read = <
+      P extends Exclude<Parts, readonly unknown[]> & {
+        id: IdResult
+      } & PartsGuard<P>,
+    >(
+      r: P,
+    ) => collect(r, (x): Id => x.id)
+    expectTypeOf(read({ id: id('a') })).toEqualTypeOf<IdResult>()
+    const intersected = <K extends string>(
+      r: Record<K, IdResult> & { id: IdResult },
+    ) => read(r)
+    const inKeys = <K extends string>(r: Record<K | 'id', IdResult>) => read(r)
+    void [intersected, inKeys]
+  })
+
+  it('that constraint refuses a list, a symbol-keyed or __proto__ Result and a Promise part', () => {
+    type IdResult = Result<Id, InvalidId>
+    const read = <
+      P extends Exclude<Parts, readonly unknown[]> & {
+        id: IdResult
+      } & PartsGuard<P>,
+    >(
+      r: P,
+    ) => collect(r, (x): Id => x.id)
+    const key: unique symbol = Symbol('part')
+    // @ts-expect-error - a list, whose extra id would not be read
+    void read(listWithId)
+    // @ts-expect-error - a tuple with an extra id
+    void read(tupleWithId)
+    // @ts-expect-error - a symbol-keyed Result would not be read
+    void read({ id: id('a'), [key]: count(1) })
+    // @ts-expect-error - a literal's __proto__ is not a member
+    void read({ id: id('a'), __proto__: count(1) })
+    // @ts-expect-error - the guard refuses a Promise part
+    void read({ id: id('a'), saved: pending })
+  })
+
+  it('a cast in the build reads that member too, right only when the parts are no list', () => {
+    type IdResult = Result<Id, InvalidId>
+    const cast = <K extends string>(r: Record<K | 'id', IdResult>) =>
+      collect(r, (x) => (x as { readonly id: Id }).id)
+    const castIntersected = <K extends string>(
+      r: Record<K, IdResult> & { id: IdResult },
+    ) => collect(r, (x) => (x as { readonly id: Id }).id)
+    const castGuarded = <P extends Parts & { id: IdResult } & PartsGuard<P>>(
+      r: P,
+    ) => collect(r, (x) => (x as { readonly id: Id }).id)
+    const parts = { id: id('a') }
+    expectTypeOf(cast(parts)).toEqualTypeOf<IdResult>()
+    expectTypeOf(castIntersected(parts)).toEqualTypeOf<IdResult>()
+    expectTypeOf(castGuarded(parts)).toEqualTypeOf<IdResult>()
   })
 
   it('a generic function that does not repeat the guard judges no parts', () => {

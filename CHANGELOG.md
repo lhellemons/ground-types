@@ -130,7 +130,8 @@ later is required.
   - At run time, `attempt` and `collect`'s `build` throw a `TypeError`
     when they get back a thenable or a generator object, whatever the type
     says. `attempt` drops a refused native Promise's rejection with its own
-    leave; an enclosing `attempt`'s leave stays an unhandled rejection.
+    leave, when a handler can be attached to the Promise; an enclosing
+    `attempt`'s leave stays an unhandled rejection.
   - A generic function over either repeats its guard:
     `<P extends Parts & CollectGuard<P>>` over `collect(parts)`,
     `<P extends Parts & PartsGuard<P>>` over `collect(parts, build)`,
