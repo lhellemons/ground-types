@@ -1483,8 +1483,9 @@ Costs, measured in the suite:
 
 The 2026-11-16 amendment (#65) left accumulation to a ticket of its own, to
 be designed against the shipped `collect` and `/best-effort`. The prototype is
-`prototypes/118/`: `example.ts` is what the owner was shown, `accumulate.ts`
-holds the candidates and the two probe files pin what is said of them below.
+`prototypes/118/`: `example.ts` is what the owner was shown, corrected as
+below, `accumulate.ts` holds the candidates and the two probe files pin what
+is said of them below.
 The owner decided both questions through the question tool. Two things in it
 were corrected in review, after the decision: the by-hand recipe, shown as
 `.filter((part) => isFailure<unknown>(part))`, which refuses optional and
@@ -1520,23 +1521,30 @@ return collect(parts, build)
 ```
 
 It takes optional and plain parts too, as `collect` does. `.filter(isFailure)`
-does not serve over parts of different types: it infers from the first one
-alone and does not compile, and `.filter(isFailure<unknown>)` compiles but
-leaves the elements' type as it was. The return type still names the parts'
-own errors beside `InvalidBooking`, though no part can fail there any more,
-and the list does not say which part an error came from.
+does not serve over parts of types of which neither fits the other: over the
+two above it infers from the first one alone and does not compile, and
+`.filter(isFailure<unknown>)` compiles but leaves the elements' type as it
+was. The return type still names the parts' own errors beside
+`InvalidBooking`, though no part can fail there any more, and the list does
+not say which part an error came from.
 
 **What was measured on `collectAll`**, for whoever reopens it:
 
 - It can carry the shape of `collect`: the same parts, guards and `build`,
   with `Failures<E>` in place of the error union. With no part that can fail
   there is no `Failures` in the type.
-- **Nested or flat was not put to the owner**, since nothing ships. Nested, a
+- The measured one leaves out two things that `collect` has. Its `build` is
+  not held to `NotOnlyAnError`, which `/result` does not export:
+  `collectAll({ a: 1 }, () => new Error('build'))` compiles, where the same
+  call to `collect` is a type error (TS2322). And it reads a list with
+  `forEach`, which also visits an index inherited from the list's prototype,
+  where `collect` reads the list's own indices only.
+- **Nested or flat was not put to the owner**, since nothing ships, and
+  neither was what DTO an aggregate of Domain Errors has. Nested, a
   caller has to recurse: `errors.map((error) => error.dto)` does not compile
-  over Domain Errors with one nested object of parts. Flat, it does. What DTO
-  an aggregate of Domain Errors has was not put to the owner either. Flat alone
-  loses the place: of two bad days of one stay, it does not say which is the
-  start and which the end. The prototype's
+  over Domain Errors with one nested object of parts. Flat, it does. Flat
+  alone loses the place: of two bad days of one stay, it does not say which is
+  the start and which the end. The prototype's
   `Failures` therefore also has `parts`, each error with the path of its part
   (`['stay', 'from']`), which an outer `collectAll` prefixes. The path names
   the keys of the parts, not those of the DTO. The class needs a member that
