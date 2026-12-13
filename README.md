@@ -375,6 +375,24 @@ const outcome = pipe(
   refuses a `BestEffort`-valued `T`, and a `T` that may be an `Error`, as
   `success` does.
 
+To keep the valid elements of a list of `Result`s, filter it twice with the
+guards from `/result`. The passed elements are the value and the errors are
+the diagnostics:
+
+```ts
+import { bestEffort } from '@lhellemons/ground-types/best-effort'
+import { isFailure, isSuccess } from '@lhellemons/ground-types/result'
+
+const guests = dto.guests.map((raw) => Email.from(raw))
+// Result<Email, InvalidEmail>[]
+
+const kept = bestEffort(guests.filter(isSuccess), guests.filter(isFailure))
+// assignable to BestEffort<readonly Email[], InvalidEmail>
+```
+
+Both lists keep their order, but not the index an element had. The elements
+share one `Result` type.
+
 ## The asynchrony layer composes with the primitives
 
 There is no `mapAsync`, no `AsyncResult`, and no second combinator set for
