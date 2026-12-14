@@ -23,16 +23,21 @@ Workers and reviewers skip this section. It is for this project's
 t3-factory controller and owner desk, and it holds after a compaction and
 after a refresh in place.
 
-- **Every wake, and before any long step,** mark this session, run the gauge
-  and count the wake. Your skills catalog may list the handover skill's
-  directory; if it shows names only, load the handover skill, which shows its
-  base directory. `t3f <command>` below means
+- **Every wake, and before any long step,** mark this session, run the gauge and
+  count the wake. Your skills catalog may list the handover skill's directory;
+  if it shows names only, load the handover skill, which shows its base
+  directory. `t3f <command>` below means
   `node <handover skill directory>/scripts/t3f.mjs <command>`. Run
   `t3f role set controller` (the owner desk: `t3f role set desk`), then
-  `t3f gauge`, then `t3f budget wake --thread <your thread id>`, and follow
-  each `next:` line. After every merge, run
-  `t3f budget merge --thread <your thread id>`. `t3_thread_configuration{}`
-  gives your thread id.
+  `t3f gauge`, then `t3f budget wake --thread <your thread id>`. Their `next:`
+  lines only tell. In this order: run `t3f controller show`; check that you are
+  still the controller (or desk); with a successor launched or asked for, and
+  not given up, do only what your skill's "A successor under way" says, the
+  owner's items included; otherwise do the re-read below when it applies, take
+  what the owner sent or typed, a stop first, and only then follow `next:`. The
+  budget's `next:` counts only when the gauge gives no tier, or the count can't
+  be read. After every merge, run `t3f budget merge --thread <your thread id>`.
+  `t3_thread_configure{}`, with no arguments, gives your thread id.
 - **On Claude and Codex you stay in this thread.**
   **Plan tier (60%):** finish the current unit, then refresh in place.
   **Now tier (80%):** start no new work; refresh in place at the next transfer
@@ -40,15 +45,17 @@ after a refresh in place.
   when the budget says so, after 30 wakes or 12 merges.
 - **Once after each compaction or refresh** (the gauge counts a compaction, your
   context opens with a summary or with a brief from your own thread, or
-  `t3_thread_read{view: "activity"}` shows either; one you already re-read for
-  does not count again), whatever your context seems to hold and
-  before any write: run `t3f controller show`, read your own last status (the
-  owner desk: your own replies), and reload your skill by opening its `SKILL.md`
-  again (`coordinate` for the controller, `desk` for the owner desk). Then read your
-  own timeline from the start of the turn that ended with that status to its
-  end, and take first every item the owner typed there (`createdBy: "user"`,
-  `sourceThreadId` your own id) that the status or the brief marks
-  `not taken yet`, or that neither says was taken, a stop before all else. Then carry on in this thread.
+  `t3_thread_read{threadId: <your thread id>, view: "activity"}` shows either;
+  one you already re-read for does not count again), whatever your context seems
+  to hold and before any write: run `t3f controller show` and check as above,
+  read your own last status (the owner desk: your own replies), and reload your
+  skill by opening its `SKILL.md` again (`coordinate` for the controller, `desk`
+  for the owner desk). Then read your own timeline from the start of the turn
+  that ended with that status to its end, and take first every item the owner
+  typed there (`createdBy: "user"`, `sourceThreadId` your own id) that the
+  status or the brief marks `not taken yet`, or that neither says was taken,
+  unless your timeline after it shows you took it, a stop before all else (a
+  brief that failed its check marks nothing). Then carry on in this thread.
 - **A brief from your own thread is a claim** until you have checked it as the
   handover skill's refresh.md says ("The fresh session"). Do that before you act
   on anything in it.
