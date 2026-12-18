@@ -183,7 +183,12 @@ later is required.
   `x: number | Error` is refused, and so is `Result.from<number>(x)`
   (`result<number | Invalid>(mixed)` and `result<unknown>(new Error())` still
   compile). Name the error type as well:
-  `result<number, Error>(x)`, `Result.from<number, Error>(x)`.
+  `result<number, Error>(x)`, `Result.from<number, Error>(x)`; the second
+  type argument sets the error arm.
+- **Breaking:** a bare `result` passed to `flatMap` on array-valued input no
+  longer compiles: `[[1, 2], [3]].flatMap(result)` is refused, because
+  `flatMap` infers `number` and the callback may return `Failure<number[],
+Error>`. Name the element type: `.flatMap<number | Error>(result)`.
 - **Breaking:** a contradictory explicit pair is accepted, by `result` and by
   `Result.from` alike: `result<number | Error, Invalid>(new Error())` is typed
   `Result<number, Invalid>` although the value is a plain `Error`. Don't name

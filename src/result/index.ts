@@ -6,14 +6,7 @@ import type { CurryableMapper, Mapper } from '../fn/index.js'
 /* The phantom-handle symbols and their readers live in ./internal.ts — a
    module deliberately absent from the exports map — so `/result/box` can
    restate member types with them without them becoming public API. */
-import type {
-  _value,
-  _error,
-  ValueOf,
-  ErrorOf,
-  ErrorArmFor,
-  ErrorArmOf,
-} from './internal.js'
+import type { _value, _error, ValueOf, ErrorOf } from './internal.js'
 
 /* Captured when the module loads: the function-inspection intrinsics that
    `isClassLike` and `isUsableClass` call. `regExpExec` is
@@ -101,9 +94,16 @@ export type Result<T, E extends Error = Error> = Success<T, E> | Failure<T, E>
  * Passed bare as a callback (`values.map(result)`), it infers and checks
  * like a direct call.
  */
-export function result<V, E extends Error = ErrorArmOf<V>>(
+export function result<
+  V,
+  E extends Error = V extends Error
+    ? V
+    : V extends string | number | boolean | bigint | symbol | null | undefined
+      ? never
+      : Error,
+>(
   value: V | NoInfer<E>,
-): Result<Exclude<V, Error>, ErrorArmFor<E>> {
+): Result<Exclude<V, Error>, [E][E extends unknown ? 0 : never]> {
   return value as never
 }
 

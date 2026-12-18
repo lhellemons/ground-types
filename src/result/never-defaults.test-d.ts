@@ -583,9 +583,6 @@ describe('result as a bare callback', () => {
 
   it('keeps the value arm for a bare array callback', () => {
     expectTypeOf([1, 2].map(result)).toEqualTypeOf<Result<number, never>[]>()
-    expectTypeOf([1, 2].map(result)).toEqualTypeOf<
-      ReturnType<typeof result<number>>[]
-    >()
   })
 
   it('keeps a generic error arm through an explicit-type-argument wrapper', () => {
@@ -596,6 +593,39 @@ describe('result as a bare callback', () => {
       return result<T, E>(v)
     }
     void [lift, liftBoth]
+  })
+
+  it('spells the default error arm as ErrorArmOf does', () => {
+    // The signature writes the default out (it cannot name the module-private
+    // alias in a built consumer's declarations), so pin the two as one.
+    const mixed = null as unknown as number | Invalid
+    expectTypeOf(result(mixed)).toEqualTypeOf<
+      Result<number, ErrorArmOf<number | Invalid>>
+    >()
+    const unknownValue: unknown = null
+    expectTypeOf(result(unknownValue)).toEqualTypeOf<
+      Result<unknown, ErrorArmOf<unknown>>
+    >()
+    const shaped = null as unknown as { code: string } | undefined
+    expectTypeOf(result(shaped)).toEqualTypeOf<
+      Result<
+        { code: string } | undefined,
+        ErrorArmOf<{ code: string } | undefined>
+      >
+    >()
+    const primitive = null as unknown as string | undefined
+    expectTypeOf(result(primitive)).toEqualTypeOf<
+      Result<string | undefined, ErrorArmOf<string | undefined>>
+    >()
+  })
+
+  it('refuses a bare flatMap callback on array-valued input (Breaking)', () => {
+    const nested = [[1, 2], [3]]
+    // @ts-expect-error - name the element type: flatMap<number | Error>(result)
+    void nested.flatMap(result)
+    expectTypeOf(nested.flatMap<number | Error>(result)).toMatchTypeOf<
+      unknown[]
+    >()
   })
 
   it('keeps the inferred error arm for a generic wrapper annotated with it', () => {

@@ -15,7 +15,7 @@ import type {
 /* Module-private inference machinery, shared with `./index.ts` through a
    module deliberately absent from the exports map — which is what lets this
    class restate member types without widening the public surface. */
-import type { ErrorArmFor, ErrorArmOf, ErrorOf, ValueOf } from './internal.js'
+import type { ErrorOf, ValueOf } from './internal.js'
 
 /**
  * The unboxed type, under the capitalised name: `Result<T, E>` written in
@@ -61,9 +61,18 @@ class ResultBox<R> {
    * Passed bare as a callback (`values.map(Result.from)`), it infers and
    * checks like a direct call.
    */
-  static from<V, E extends Error = ErrorArmOf<V>>(
+  static from<
+    V,
+    E extends Error = V extends Error
+      ? V
+      : V extends string | number | boolean | bigint | symbol | null | undefined
+        ? never
+        : Error,
+  >(
     value: V | NoInfer<E>,
-  ): ResultBox<ResultValue<Exclude<V, Error>, ErrorArmFor<E>>> {
+  ): ResultBox<
+    ResultValue<Exclude<V, Error>, [E][E extends unknown ? 0 : never]>
+  > {
     return notImplemented(value)
   }
 

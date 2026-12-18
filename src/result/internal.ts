@@ -60,19 +60,13 @@ export type ErrorOf<R> =
  * of `V` as itself, nothing for a member that provably holds no Error (a
  * primitive, branded or not, `null` or `undefined`), and `Error` for
  * every other member (see docs/adr/0001-unboxed-maybe-and-result.md).
- * Shared by `result` and the Result Box's `from`.
+ * `result` and the Result Box's `from` spell this conditional out as their
+ * default for `E`, rather than name it: a signature that names a type of this
+ * module-private file cannot be emitted by a consumer of the built package
+ * (TS2742). Their test pins the two as equal.
  */
 export type ErrorArmOf<V> = V extends Error
   ? V
   : V extends string | number | boolean | bigint | symbol | null | undefined
     ? never
     : Error
-
-/**
- * The error arm of a `result` or `Result.from` call whose error parameter is
- * `E`: `E` itself, written as an indexed access on a conditional so that
- * inference from the expected return type cannot reach `E` and a generic `E`
- * stays assignable to itself. Shared by both; a named alias keeps
- * declaration emit from inlining the conditional into a consumer's `.d.ts`.
- */
-export type ErrorArmFor<E extends Error> = [E][E extends unknown ? 0 : never]

@@ -316,8 +316,9 @@ describe('declaration emit for a consumer', { timeout: 30_000 }, () => {
   })
 
   it('emits a checkable declaration for a generic wrapper of result and Result.from (#204)', () => {
-    // The factories' error arm is a conditional with an `infer`; inlined into
-    // a consumer's declaration it names a type parameter out of scope.
+    // The factories' signatures must emit as nameable types here, and the
+    // emitted declaration must check; the built package's own constraint
+    // (no module-private name) is pinned in built-package.test.ts.
     const wrappers = `
 import { result } from ${JSON.stringify(resultEntry)}
 import { Result as Box } from ${JSON.stringify(boxEntry)}
