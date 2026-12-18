@@ -60,10 +60,9 @@ export type ErrorOf<R> =
  * of `V` as itself, nothing for a member that provably holds no Error (a
  * primitive, branded or not, `null` or `undefined`), and `Error` for
  * every other member (see docs/adr/0001-unboxed-maybe-and-result.md).
- * `result` and the Result Box's `from` spell this conditional out as their
- * default for `E`, rather than name it: a signature that names a type of this
- * module-private file cannot be emitted by a consumer of the built package
- * (TS2742). Their test pins the two as equal.
+ * The default of `E` in `result` and the Result Box's `from`, which write the
+ * same conditional out; their type tests use this alias as the reference for it
+ * (docs/adr/0001-unboxed-maybe-and-result.md, the 2026-12-18 update).
  */
 export type ErrorArmOf<V> = V extends Error
   ? V
