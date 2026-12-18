@@ -102,7 +102,7 @@ export type Result<T, E extends Error = Error> = Success<T, E> | Failure<T, E>
  */
 export function result<V, E extends Error = ErrorArmOf<V>>(
   value: V | NoInfer<E>,
-): Result<Exclude<V, Error>, E extends infer X extends Error ? X : never> {
+): Result<Exclude<V, Error>, E extends infer X extends E ? X : never> {
   return value as never
 }
 

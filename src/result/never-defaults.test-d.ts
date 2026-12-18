@@ -167,7 +167,7 @@ describe('ADR 0001 safety properties', () => {
     expectTypeOf(result(undefined as number | undefined)).toEqualTypeOf<
       Result<number | undefined, never>
     >()
-    const yes = Boolean(Math.random())
+    const yes: boolean = Boolean(1)
     expectTypeOf(result(yes)).toEqualTypeOf<Result<boolean, never>>()
     const big: bigint = 1n
     expectTypeOf(result(big)).toEqualTypeOf<Result<bigint, never>>()
@@ -587,6 +587,16 @@ describe('result as a bare callback', () => {
     >()
   })
 
+  it('keeps a generic error arm through an explicit-type-argument wrapper', () => {
+    function lift<E extends Error>(v: number | E): Result<number, E> {
+      return result<number, E>(v)
+    }
+    function liftBoth<T, E extends Error>(v: T | E): Result<T, E> {
+      return result<T, E>(v)
+    }
+    void [lift, liftBoth]
+  })
+
   it('infers the value and error arms for a bare callback', () => {
     class Invalid extends Error {
       readonly code = 'invalid'
@@ -595,6 +605,13 @@ describe('result as a bare callback', () => {
     expectTypeOf(mixed.map(result)).toEqualTypeOf<Result<number, Invalid>[]>()
     expectTypeOf(Promise.resolve(1).then(result)).toEqualTypeOf<
       Promise<Result<number, never>>
+    >()
+    expectTypeOf(
+      Promise.resolve(null as unknown as number | Invalid).then(result),
+    ).toEqualTypeOf<Promise<Result<number, Invalid>>>()
+    const x = null as unknown as number | Invalid
+    expectTypeOf(result<number | Invalid, Error>(x)).toEqualTypeOf<
+      Result<number, Error>
     >()
   })
 })

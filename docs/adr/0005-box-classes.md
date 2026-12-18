@@ -447,12 +447,12 @@ of shipping.
    transience rule confines the waste to one function body.
 9. **`Result.from(resultInHand)` typechecks and silently degrades.**
    Handed a whole `Result` without explicit type arguments, `from` takes
-   the same splitting overload as `result()`: for an object-valued
+   the same splitting signature as `result()`: for an object-valued
    `Result` the `Success` half lands in the value arm and the error arm
    keeps a plain `Error` beside the `Failure`, so the result stays a
    nested `Result<Success<…>, Failure<…>>`; for a primitive-valued one it
    flattens (#89). Structurally uncloseable — the phantom markers are optional,
-   so no overload can tell a Result from a raw value — hence soft-marked:
+   so no signature can tell a Result from a raw value — hence soft-marked:
    `from`'s docblock steers Results-in-hand at `Result.box`, whose
    parameter is the Result union itself and infers both arms exactly.
    (`box`'s own raw-value degradation to `from`'s behaviour is recorded
