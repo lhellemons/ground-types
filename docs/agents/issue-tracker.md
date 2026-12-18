@@ -1,4 +1,4 @@
-# Issue tracker
+# Issue tracker: github
 
 Issues and PRDs live in GitHub Issues. Use the `gh` recipes below for ordinary
 issues outside Wayfinder. Pass `-R lhellemons/ground-types`. For `gh api`, use
