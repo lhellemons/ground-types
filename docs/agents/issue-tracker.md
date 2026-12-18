@@ -1,8 +1,9 @@
 # Issue tracker
 
-Issues and PRDs live in GitHub Issues. For ordinary tracker work, use `gh`
-with `-R lhellemons/ground-types`. The `gh api` command takes the full
-repository endpoint, for example `gh api repos/lhellemons/ground-types/issues/56`.
+Issues and PRDs live in GitHub Issues. Use the `gh` recipes below for ordinary
+issues outside Wayfinder. Pass `-R lhellemons/ground-types`. For `gh api`, use
+the full repository endpoint, for example
+`gh api repos/lhellemons/ground-types/issues/N`.
 
 ## Authority and privacy
 
@@ -17,38 +18,40 @@ question tool.
 Record only decisions and context suitable for public disclosure. Keep private
 details out of issues, pull requests, comments, and maps.
 
-## Read and list issues
+## Read and list ordinary issues
 
-Use this recipe when a skill asks you to fetch the relevant ticket. Replace
-`56` with the ticket number. Read the body, labels, and comments for context.
+Replace `N` with the number of the ordinary issue. Read the body, labels, and
+comments for context.
 
 ```sh
-gh issue view 56 -R lhellemons/ground-types \
+gh issue view N -R lhellemons/ground-types \
   --json number,title,body,labels,comments \
   --jq '{number, title, body, labels: [.labels[].name], comments: [.comments[] | {body, url}]}'
 ```
 
-The list defaults to 30 issues. Add `--label`, `--limit`, or change `--state`
-as needed. When requested in a list, GitHub CLI returns at most 100 comments
-per issue. Fetch a single issue with the recipe above for comment context.
+The list excludes Wayfinder labels and defaults to 30 issues. Add `--label`
+or `--limit`, or change `--state` as needed. When requested in a list, GitHub
+CLI returns at most 100 comments per issue. Fetch a single ordinary issue
+with the recipe above for comment context.
 
 ```sh
 gh issue list -R lhellemons/ground-types --state open \
+  --search '-label:wayfinder:map -label:wayfinder:research -label:wayfinder:prototype -label:wayfinder:grilling -label:wayfinder:task' \
   --json number,title,body,labels \
   --jq '[.[] | {number, title, body, labels: [.labels[].name]}]'
 ```
 
-GitHub shares issue and pull request numbers. For an ambiguous reference,
-check with `gh pr view 56 -R lhellemons/ground-types` using the relevant
-number, then use the issue fetch above if it refers to an issue.
+GitHub shares issue and pull request numbers. If an ordinary tracker
+reference might be a pull request, check with
+`gh pr view N -R lhellemons/ground-types`, then use the issue fetch above if
+it refers to an ordinary issue.
 
 ## Write to the ordinary issue tracker
 
-When a skill asks you to publish to the issue tracker, create a GitHub issue
-unless it belongs to a controller-managed map. For every write that takes a
-body, use `--body-file -` with a quoted heredoc or use `--body-file` with a
-prepared file. Keep tracker text out of shell interpolation and command
-construction.
+Use these recipes for publishing and updating issues outside Wayfinder. For
+every write that takes a body, use `--body-file -` with a quoted heredoc or use
+`--body-file` with a prepared file. Keep tracker text out of shell
+interpolation and command construction.
 
 ```sh
 gh issue create -R lhellemons/ground-types --title 'Describe the issue' --body-file - <<'BODY'
@@ -70,12 +73,27 @@ Use `gh issue edit N -R lhellemons/ground-types --add-label 'ready-for-agent'`
 or `--remove-label` for ordinary triage. The controller alone writes the
 `factory:controller` label.
 
-## Wayfinder maps
+## Wayfinder maps and tickets
+
+For both solo and controller-managed work, read and write every Wayfinder map
+and ticket through the installed `t3-factory:wayfinder` skill's `t3f tracker`
+commands.
 
 A map is a `wayfinder:map` issue with child tickets. Its **Destination** states
-the intended outcome. The installed `t3-factory:wayfinder` skill governs the
-format under **The map body**. The project’s older map uses the **Fog** and
-**Tickets** headings. [Map #56](https://github.com/lhellemons/ground-types/issues/56)
+the intended outcome. Follow **The map body** in the installed skill.
+The older [map #56](https://github.com/lhellemons/ground-types/issues/56) uses
+the **Fog** and **Tickets** headings.
+
+- Use `t3f tracker singleton map --issue M` for the map body and revision, and
+  `t3f tracker map M` for the child list and status.
+- Use `t3f tracker ticket N` for a ticket body and `t3f tracker comments N`
+  for its comments. If the skill withholds a ticket body, report the block.
+- For authorized child creation, use
+  `t3f tracker create --title 'Describe the decision' --parent M --label wayfinder:task --body-file -`
+  with a quoted heredoc or prepared file redirected to standard input. Add
+  `--blocked-by B1,B2` when the child has blockers. Substitute the intended
+  map and blocker numbers. These options create native parent and dependency
+  links where supported.
 
 For controller-assigned work, follow **Under a controller** in the skill. Your
 first write is `t3f tracker claim N` for the ticket named in your brief. Post the
@@ -83,6 +101,6 @@ public resolution on your own ticket with `t3f tracker comment N --body-file -`
 and a quoted heredoc or prepared file redirected to standard input. Report
 your result to the controller.
 
-The controller alone closes map tickets, creates new tickets, manages ticket
-relationships, and makes map edits using the current revision. For solo work,
-follow **Work through the map** in the skill.
+On controller-managed maps, the controller alone closes map tickets, creates
+new tickets, manages ticket relationships, and makes map edits using the
+current revision. For solo work, follow **Work through the map** in the skill.
