@@ -619,6 +619,33 @@ describe('result as a bare callback', () => {
     >()
   })
 
+  it('does not accept a Result<T, E> into a variable seeded by result<T, E> in generic code (known limit)', () => {
+    // The value arm is `Exclude<T, Error>`, which TypeScript leaves unresolved
+    // for a generic `T`; main's explicit overload returned `Result<T, E>`.
+    // Pinned for the owner's decision (#204); annotate the variable.
+    function choose<T extends number, E extends Error>(
+      x: T | E,
+      fallback: Result<T, E>,
+    ) {
+      let current = result<T, E>(x)
+      const seeded = current
+      // @ts-expect-error - annotate: let current: Result<T, E> = result<T, E>(x)
+      current = fallback
+      let annotated: Result<T, E> = result<T, E>(x)
+      const first = annotated
+      annotated = fallback
+      return [seeded, current, first, annotated]
+    }
+    void choose
+  })
+
+  it('does not chain a bare result after a bare result in generic code (known limit)', () => {
+    // @ts-expect-error - wrap the second: .then((x) => result(x))
+    const bare = <T>(p: Promise<T>) => p.then(result).then(result)
+    const wrapped = <T>(p: Promise<T>) => p.then(result).then((x) => result(x))
+    void [bare, wrapped]
+  })
+
   it('refuses a bare flatMap callback on array-valued input (Breaking)', () => {
     const nested = [[1, 2], [3]]
     // @ts-expect-error - name the element type: flatMap<number | Error>(result)

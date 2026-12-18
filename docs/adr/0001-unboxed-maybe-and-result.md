@@ -469,8 +469,12 @@ factory restores both. No signature found closes this and keeps the
 direct-call inference above (#151).
 
 **Update, 2026-12-18:** superseded (#204): one signature per factory,
-`result<V, E extends Error = ErrorArmOf<V>>(value: V | NoInfer<E>)`,
-replaces the overload pair and keeps both the direct-call inference and a
+`result<V, E extends Error = ErrorArmOf<V>>(value: V | NoInfer<E>)` (shorthand:
+the shipped signature writes the `ErrorArmOf` conditional out as `E`'s default
+and the error arm as `[E][E extends unknown ? 0 : never]`, because a
+signature that names a type of the module-private `internal.ts` cannot be
+emitted by a consumer of the built package, TS2742, and copying the
+shorthand back in would reintroduce that), replaces the overload pair and keeps both the direct-call inference and a
 bare callback's value type and check (`[1, 2].map(result)` is
 `Result<number, never>[]`). The cost, two accepted regressions, is listed
 under **Breaking** in the CHANGELOG: one explicit type argument on a value
@@ -478,7 +482,9 @@ that fits neither it nor its default error arm no longer compiles
 (`result<number>(x)` with `x: number | Error`), and a contradictory explicit
 pair is accepted (`result<number | Error, Invalid>(new Error())`). An explicit
 first type argument holding an `Error` member also changes:
-`result<number | Invalid, Error>(x)` is now `Result<number, Error>`.
+`result<number | Invalid, Error>(x)` is now `Result<number, Error>`. A bare
+`flatMap(result)` on array-valued input is the CHANGELOG's third such
+exception.
 
 **Update, 2026-11-22:** decided in the 2026-11-22 amendment below (#101): no
 `stack` marker; the residual above stands as written. The 2026-11-15 note

@@ -22,14 +22,34 @@ let work = ''
 
 const consumer = `
 import { result } from '@lhellemons/ground-types/result'
+export const lift = <T>(x: T) => result(x)
 export const explicit = <E extends Error>(x: number | E) => result<number, E>(x)
 export const mapped = <T>(xs: T[]) => xs.map(result)
 export const chained = <T>(p: Promise<T>) => p.then(result)
-export const lifted = (xs: number[]) => xs.map(result)
 `
 
-function compile(text: string, emit: boolean, file: string) {
-  const path = join(work, file)
+/* Compiled against the emitted declarations: each assignment fails to
+   compile unless the instantiation has exactly the expected arms. */
+const downstream = `
+import type { Result } from '@lhellemons/ground-types/result'
+import type { explicit, lift, mapped, chained } from './consumer.js'
+class Invalid extends Error {
+  readonly code = 'invalid' as const
+}
+type Equal<A, B> =
+  (<X>() => X extends A ? 1 : 2) extends <X>() => X extends B ? 1 : 2
+    ? true
+    : false
+export const a: Equal<ReturnType<typeof explicit<Invalid>>, Result<number, Invalid>> = true
+export const b: Equal<ReturnType<typeof mapped<number | Invalid>>, Result<number, Invalid>[]> = true
+export const c: Equal<ReturnType<typeof chained<number>>, Promise<Result<number, never>>> = true
+export const d: Equal<ReturnType<typeof lift<number | Invalid>>, Result<number, Invalid>> = true
+`
+
+function compile(files: Record<string, string>, emit: boolean) {
+  const paths = Object.fromEntries(
+    Object.entries(files).map(([name, text]) => [join(work, name), text]),
+  )
   const options: ts.CompilerOptions = {
     target: ts.ScriptTarget.ES2022,
     module: ts.ModuleKind.NodeNext,
@@ -43,26 +63,26 @@ function compile(text: string, emit: boolean, file: string) {
   }
   const host = ts.createCompilerHost(options)
   const { readFile, fileExists, getSourceFile } = host
-  host.fileExists = (f) => f === path || fileExists(f)
-  host.readFile = (f) => (f === path ? text : readFile(f))
+  host.fileExists = (f) => f in paths || fileExists(f)
+  host.readFile = (f) => paths[f] ?? readFile(f)
   host.getSourceFile = (f, languageVersion, ...rest) =>
-    f === path
-      ? ts.createSourceFile(f, text, languageVersion, true)
+    f in paths
+      ? ts.createSourceFile(f, paths[f] ?? '', languageVersion, true)
       : getSourceFile(f, languageVersion, ...rest)
-  let declarations = ''
+  const declarations: Record<string, string> = {}
   host.writeFile = (f, t) => {
-    if (f.endsWith(file.replace(/\.ts$/, '.d.ts'))) declarations = t
+    declarations[f.slice(work.length + 1)] = t
   }
-  const program = ts.createProgram([path], options, host)
-  const source = program.getSourceFile(path)
-  if (emit) program.emit(source, undefined, undefined, true)
+  const program = ts.createProgram(Object.keys(paths), options, host)
+  if (emit) program.emit(undefined, undefined, undefined, true)
+  // Program-wide: the package's own declarations are checked too.
   const diagnostics = [
-    ...program.getSyntacticDiagnostics(source),
-    ...program.getSemanticDiagnostics(source),
-    ...program.getDeclarationDiagnostics(source),
+    ...program.getSyntacticDiagnostics(),
+    ...program.getSemanticDiagnostics(),
+    ...program.getDeclarationDiagnostics(),
   ].map(
     (d) =>
-      `TS${d.code}: ${ts.flattenDiagnosticMessageText(d.messageText, ' ')}`,
+      `${d.file ? d.file.fileName.slice(work.length + 1) : ''} TS${d.code}: ${ts.flattenDiagnosticMessageText(d.messageText, ' ')}`,
   )
   return { diagnostics, declarations }
 }
@@ -89,17 +109,20 @@ describe(
       if (work) rmSync(work, { recursive: true, force: true })
     })
 
-    it('emits, and the emitted declarations check, for generic wrappers of result', () => {
-      const { diagnostics, declarations } = compile(
-        consumer,
-        true,
-        'consumer.ts',
-      )
-      expect(diagnostics).toEqual([])
+    it('emits, and the emitted declarations check and carry both arms, for generic wrappers of result', () => {
+      const emitted = compile({ 'consumer.ts': consumer }, true)
+      expect(emitted.diagnostics).toEqual([])
+      const declarations = emitted.declarations['consumer.d.ts']
+      expect(declarations).toContain('lift')
       expect(declarations).toContain('explicit')
-      expect(compile(declarations, false, 'consumer.d.ts').diagnostics).toEqual(
-        [],
+      const checked = compile(
+        {
+          'consumer.d.ts': declarations ?? '',
+          'downstream.ts': downstream,
+        },
+        false,
       )
+      expect(checked.diagnostics).toEqual([])
     })
   },
 )

@@ -175,8 +175,8 @@ later is required.
   `result<number>(x)` with `x: any` is too, and
   `result<number | Invalid>(x)` is `Result<number, Invalid>`.
 - **Breaking:** an explicit first type argument holding an `Error` member
-  now has it leave the value arm, so the explicit pair is typed by the second
-  argument alone: `result<number | Invalid, Error>(x)` is
+  now has it leave the value arm, and the second argument sets the error arm:
+  `result<number | Invalid, Error>(x)` is
   `Result<number, Error>`, where it was `Result<number | Invalid, Error>`.
 - **Breaking:** one explicit type argument on a value that fits neither it nor
   its default error arm no longer compiles: `result<number>(x)` with
@@ -185,6 +185,9 @@ later is required.
   compile). Name the error type as well:
   `result<number, Error>(x)`, `Result.from<number, Error>(x)`; the second
   type argument sets the error arm.
+- **Breaking:** chaining a bare `result` after another bare `result` in
+  generic code no longer compiles: `<T>(p: Promise<T>) => p.then(result).then(result)`
+  is refused. Wrap the second: `.then((x) => result(x))`.
 - **Breaking:** a bare `result` passed to `flatMap` on array-valued input no
   longer compiles: `[[1, 2], [3]].flatMap(result)` is refused, because
   `flatMap` infers `number` and the callback may return `Failure<number[],

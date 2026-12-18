@@ -421,6 +421,21 @@ describe('Result.from as a bare callback', () => {
     void liftChecked
   })
 
+  it('does not accept a Result<T, E> into a variable seeded by Result.from<T, E> in generic code (known limit)', () => {
+    // See result's counterpart: the value arm is `Exclude<T, Error>`.
+    function choose<T extends number, E extends Error>(
+      x: T | E,
+      fallback: ResultIndex<T, E>,
+    ) {
+      let current = Result.from<T, E>(x).unbox()
+      const seeded = current
+      // @ts-expect-error - annotate: let current: Result<T, E> = ...
+      current = fallback
+      return [seeded, current]
+    }
+    void choose
+  })
+
   it('keeps the inferred error arm for a generic wrapper annotated with it', () => {
     type Lifted<T> = ResultIndex<Exclude<T, Error>, ErrorArmOf<T>>
     const wrapped = <T>(x: T): Lifted<T> => Result.from(x).unbox()
