@@ -468,6 +468,14 @@ and are accepted where a callback declares a different return type
 factory restores both. No signature found closes this and keeps the
 direct-call inference above (#151).
 
+**Update, 2026-12-18:** superseded (#204): one signature per factory,
+`result<V, E extends Error = ErrorArmOf<V>>(value: V | NoInfer<E>)`,
+replaces the overload pair and keeps both the direct-call inference and a
+bare callback's value type and check (`[1, 2].map(result)` is
+`Result<number, never>[]`). The one edge that changes is an explicit first
+type argument holding an `Error` member: `result<number | Invalid, Error>(x)`
+is now `Result<number, Error>`.
+
 **Update, 2026-11-22:** decided in the 2026-11-22 amendment below (#101): no
 `stack` marker; the residual above stands as written. The 2026-11-15 note
 above holds for a plain `Error` and any subclass that keeps
@@ -488,7 +496,6 @@ this amendment. Explicit type arguments remain allowed and, at a concrete
 named above (`success` of any value the guard judges may hold an
 `Error`, at any site; `success` of an unresolved type parameter;
 `failure<E>(e)`'s phantom; the one-type-argument `result<X>(v)`;
-a bare `result` or `Result.from` passed as a callback;
 `success(x)`'s inferred `E`, now `never`; a variable seeded by an
 unannotated `failure(e)`, `success(x)` or `result(primitive)`), and the
 CHANGELOG marks each **Breaking:**, as 0.4.0's does.

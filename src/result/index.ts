@@ -97,14 +97,13 @@ export type Result<T, E extends Error = Error> = Success<T, E> | Failure<T, E>
  * an `Error` (an object type, `unknown`) keeps a plain `Error` in the
  * error arm; only a primitive, `null` or `undefined` contributes none.
  * With explicit type arguments, `result<T, E>` names both arms.
- * Passed bare as a callback rather than called, its return is not checked
- * against the return type the callback declares, and its value type is not
- * inferred; wrap it (`(v) => result(v)`) to get both.
+ * Passed bare as a callback (`values.map(result)`), it infers and checks
+ * like a direct call.
  */
-export function result<V>(value: V): Result<Exclude<V, Error>, ErrorArmOf<V>>
-export function result<T, E extends Error = Error>(value: T | E): Result<T, E>
-export function result<T, E extends Error = Error>(value: T | E): Result<T, E> {
-  return value as unknown as Result<T, E>
+export function result<V, E extends Error = ErrorArmOf<V>>(
+  value: V | NoInfer<E>,
+): Result<Exclude<V, Error>, E extends infer X extends Error ? X : never> {
+  return value as never
 }
 
 /**

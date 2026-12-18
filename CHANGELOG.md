@@ -174,16 +174,9 @@ later is required.
   overload: `result<number>(5)` is `Result<number, never>`,
   `result<number>(x)` with `x: any` is too, and
   `result<number | Invalid>(x)` is `Result<number, Invalid>`.
-- **Breaking:** passed bare as a callback rather than called, `result` and
-  `Result.from` lose the value type v0.4.0 inferred:
-  `Promise.resolve(1).then(result)` is `Promise<Result<unknown, Error>>` and
-  `[1, 2].map(result)` is `Result<unknown, Error>[]`, where v0.4.0 inferred
-  `number` in the value arm. They are also accepted where v0.4.0 refused them:
-  `result` for any return type the callback declares
-  (`const f: (v: number) => string = result`,
-  `Promise.resolve(1).then<string>(result)`), and `Result.from` for any Box
-  type it declares. Wrap the factory, for example `(v: number) => result(v)`,
-  to get both the value type and the check back.
+- **Breaking:** an explicit first type argument holding an `Error` member
+  now has it leave the value arm: `result<number | Invalid, Error>(x)` is
+  `Result<number, Error>`, where it was `Result<number | Invalid, Error>`.
 - `SuccessArm` carries a third marker, `[_error]?: never`, so that no `Failure`
   can pass as a `Success`.
 - Add `NotPossiblyAnError`, the type of `success`'s guard, exported from

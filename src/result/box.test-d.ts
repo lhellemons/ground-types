@@ -361,10 +361,10 @@ describe('the merged name', () => {
   })
 })
 
-describe('Result.from callback known limits', () => {
-  it('accepts a bare number callback declared to return a string Box (Breaking)', () => {
+describe('Result.from as a bare callback', () => {
+  it('refuses a bare number callback declared to return a string Box', () => {
     type StringBox = ReturnType<typeof Result.from<string>>
-    // Known limit: the bare generic bypasses the return-type check.
+    // @ts-expect-error - the bare factory is checked like the wrapper
     // eslint-disable-next-line @typescript-eslint/unbound-method -- under test
     const bare: (v: number) => StringBox = Result.from
     // @ts-expect-error - the wrapper checks the actual number Box
