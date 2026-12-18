@@ -472,9 +472,13 @@ direct-call inference above (#151).
 `result<V, E extends Error = ErrorArmOf<V>>(value: V | NoInfer<E>)`,
 replaces the overload pair and keeps both the direct-call inference and a
 bare callback's value type and check (`[1, 2].map(result)` is
-`Result<number, never>[]`). The one edge that changes is an explicit first
-type argument holding an `Error` member: `result<number | Invalid, Error>(x)`
-is now `Result<number, Error>`.
+`Result<number, never>[]`). The cost, two accepted regressions, is listed
+under **Breaking** in the CHANGELOG: one explicit type argument on a value
+that fits neither it nor its default error arm no longer compiles
+(`result<number>(x)` with `x: number | Error`), and a contradictory explicit
+pair is accepted (`result<number | Error, Invalid>(new Error())`). An explicit
+first type argument holding an `Error` member also changes:
+`result<number | Invalid, Error>(x)` is now `Result<number, Error>`.
 
 **Update, 2026-11-22:** decided in the 2026-11-22 amendment below (#101): no
 `stack` marker; the residual above stands as written. The 2026-11-15 note

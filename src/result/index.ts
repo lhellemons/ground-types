@@ -11,6 +11,7 @@ import type {
   _error,
   ValueOf,
   ErrorOf,
+  ErrorArmFor,
   ErrorArmOf,
 } from './internal.js'
 
@@ -102,7 +103,7 @@ export type Result<T, E extends Error = Error> = Success<T, E> | Failure<T, E>
  */
 export function result<V, E extends Error = ErrorArmOf<V>>(
   value: V | NoInfer<E>,
-): Result<Exclude<V, Error>, E extends infer X extends E ? X : never> {
+): Result<Exclude<V, Error>, ErrorArmFor<E>> {
   return value as never
 }
 
