@@ -46,8 +46,8 @@ const queried = Result.from<number, Err<1>>(0)
 
 describe('ways in', () => {
   it("from is the boundary lift, and its inference is its counterpart's exactly", () => {
-    // Both take the same two overloads: without type arguments a union
-    // splits into the arms, and naming a type argument means naming both.
+    // Both take the same signature: without type arguments a union splits
+    // into the arms, and naming a type argument means naming both.
     const fromParity = result(numberOrError)
     void fromParity
     // `.branded`: the two sides are the same type built through different
@@ -370,5 +370,31 @@ describe('Result.from as a bare callback', () => {
     // @ts-expect-error - the wrapper checks the actual number Box
     const wrapped: (v: number) => StringBox = (v: number) => Result.from(v)
     void [bare, wrapped]
+  })
+
+  it('refuses a bare plain-Error callback declared to return a narrower error arm', () => {
+    type InvalidBox = ReturnType<typeof Result.from<number, InvalidUser>>
+    // @ts-expect-error - a plain Error is not InvalidUser
+    // eslint-disable-next-line @typescript-eslint/unbound-method -- under test
+    const bare: (e: Error) => InvalidBox = Result.from
+    void bare
+  })
+
+  it('keeps the value and error arms for a bare array callback', () => {
+    const mixed = null as unknown as (number | InvalidUser)[]
+    // eslint-disable-next-line @typescript-eslint/unbound-method -- under test
+    const boxes = mixed.map(Result.from)
+    expectTypeOf(boxes[0].unbox()).toEqualTypeOf<
+      ResultIndex<number, InvalidUser>
+    >()
+  })
+
+  it('keeps a generic error arm through an explicit-type-argument wrapper', () => {
+    function lift<E extends Error>(
+      v: number | E,
+    ): ReturnType<typeof Result.from<number, E>> {
+      return Result.from<number, E>(v)
+    }
+    void lift
   })
 })

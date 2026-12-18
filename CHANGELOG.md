@@ -170,8 +170,8 @@ later is required.
   variable.
 - **Breaking:** `failure<E>(e)` now has phantom `T = never`, where it had
   `unknown`.
-- **Breaking:** the one-type-argument form `result<X>(v)` binds the new
-  overload: `result<number>(5)` is `Result<number, never>`,
+- **Breaking:** the one-type-argument form `result<X>(v)` binds the
+  splitting signature: `result<number>(5)` is `Result<number, never>`,
   `result<number>(x)` with `x: any` is too, and
   `result<number | Invalid>(x)` is `Result<number, Invalid>`.
 - **Breaking:** an explicit first type argument holding an `Error` member

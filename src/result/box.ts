@@ -64,7 +64,7 @@ class ResultBox<R> {
   static from<V, E extends Error = ErrorArmOf<V>>(
     value: V | NoInfer<E>,
   ): ResultBox<
-    ResultValue<Exclude<V, Error>, E extends infer X extends Error ? X : never>
+    ResultValue<Exclude<V, Error>, E extends infer X extends E ? X : never>
   > {
     return notImplemented(value)
   }
