@@ -67,3 +67,12 @@ export type ErrorArmOf<V> = V extends Error
   : V extends string | number | boolean | bigint | symbol | null | undefined
     ? never
     : Error
+
+/**
+ * The error arm of a `result` or `Result.from` call whose error parameter is
+ * `E`: `E` itself, written as an indexed access on a conditional so that
+ * inference from the expected return type cannot reach `E` and a generic `E`
+ * stays assignable to itself. Shared by both; a named alias keeps
+ * declaration emit from inlining the conditional into a consumer's `.d.ts`.
+ */
+export type ErrorArmFor<E extends Error> = [E][E extends unknown ? 0 : never]

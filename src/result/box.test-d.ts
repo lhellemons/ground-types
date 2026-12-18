@@ -7,6 +7,7 @@ import type {
   Result as ResultIndex,
   Success,
 } from './index.js'
+import type { ErrorArmOf } from './internal.js'
 import { pipe } from '../fn/index.js'
 
 /**
@@ -406,11 +407,32 @@ describe('Result.from as a bare callback', () => {
   })
 
   it('keeps a generic error arm through an explicit-type-argument wrapper', () => {
-    function lift<E extends Error>(
-      v: number | E,
-    ): ReturnType<typeof Result.from<number, E>> {
+    function lift<E extends Error>(v: number | E) {
       return Result.from<number, E>(v)
     }
-    void lift
+    function liftChecked<E extends Error>(
+      v: number | E,
+    ): ResultIndex<number, E> {
+      return Result.from<number, E>(v).unbox()
+    }
+    expectTypeOf(lift(userError).unbox()).toEqualTypeOf<
+      ResultIndex<number, Err<1>>
+    >()
+    void liftChecked
+  })
+
+  it('keeps the inferred error arm for a generic wrapper annotated with it', () => {
+    type Lifted<T> = ResultIndex<Exclude<T, Error>, ErrorArmOf<T>>
+    const wrapped = <T>(x: T): Lifted<T> => Result.from(x).unbox()
+    void wrapped
+  })
+
+  it('keeps the value and error arms for a bare promise callback', () => {
+    const p = Promise.resolve(null as unknown as number | InvalidUser)
+    // eslint-disable-next-line @typescript-eslint/unbound-method -- under test
+    const boxed = p.then(Result.from)
+    expectTypeOf(boxed).toEqualTypeOf<
+      Promise<ReturnType<typeof Result.from<number | InvalidUser>>>
+    >()
   })
 })

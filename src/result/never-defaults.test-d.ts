@@ -1,5 +1,5 @@
 /* Type-level pins for the never defaults, the `success` guard, the `Success`
-   marker and `result()`'s splitting overload (docs/adr/0001-unboxed-maybe-
+   marker and `result()`'s splitting signature (docs/adr/0001-unboxed-maybe-
    and-result.md, the 2026-11-14 amendment): the early returns that need no
    type arguments, both ADR 0001 guarantees, and every Breaking case. */
 /* eslint-disable @typescript-eslint/no-empty-object-type -- `{}` is the point: the guard and the error arm must treat the empty object as a value an Error fits */
@@ -13,6 +13,7 @@ import {
   success,
   tryCatch,
 } from './index.js'
+import type { ErrorArmOf } from './internal.js'
 import type { Failure, NotPossiblyAnError, Result, Success } from './index.js'
 import { definePrimitiveValueObject } from '../value-object/index.js'
 import type { Branded } from '../brand/index.js'
@@ -595,6 +596,12 @@ describe('result as a bare callback', () => {
       return result<T, E>(v)
     }
     void [lift, liftBoth]
+  })
+
+  it('keeps the inferred error arm for a generic wrapper annotated with it', () => {
+    type Lifted<T> = Result<Exclude<T, Error>, ErrorArmOf<T>>
+    const wrapped = <T>(x: T): Lifted<T> => result(x)
+    void wrapped
   })
 
   it('refuses one explicit type argument on a value that may be an Error (Breaking)', () => {
