@@ -389,6 +389,22 @@ describe('Result.from as a bare callback', () => {
     >()
   })
 
+  it('refuses one explicit type argument on a value that may be an Error (Breaking)', () => {
+    const x = null as unknown as number | InvalidUser
+    // @ts-expect-error - name the error type as well: Result.from<number, Error>(x)
+    void Result.from<number>(x)
+    expectTypeOf(Result.from<number, Error>(x).unbox()).toEqualTypeOf<
+      ResultIndex<number, Error>
+    >()
+  })
+
+  it('accepts a plain Error under a narrower explicit error type (known limit)', () => {
+    // Known limit, accepted by the owner (#204): see result's counterpart.
+    expectTypeOf(
+      Result.from<number | Error, InvalidUser>(new Error()).unbox(),
+    ).toEqualTypeOf<ResultIndex<number, InvalidUser>>()
+  })
+
   it('keeps a generic error arm through an explicit-type-argument wrapper', () => {
     function lift<E extends Error>(
       v: number | E,

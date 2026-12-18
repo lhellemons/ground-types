@@ -175,8 +175,17 @@ later is required.
   `result<number>(x)` with `x: any` is too, and
   `result<number | Invalid>(x)` is `Result<number, Invalid>`.
 - **Breaking:** an explicit first type argument holding an `Error` member
-  now has it leave the value arm: `result<number | Invalid, Error>(x)` is
+  now has it leave the value arm, so the explicit pair is typed by the second
+  argument alone: `result<number | Invalid, Error>(x)` is
   `Result<number, Error>`, where it was `Result<number | Invalid, Error>`.
+- **Breaking:** one explicit type argument on a value that may be an `Error`
+  no longer compiles: `result<number>(x)` with `x: number | Error` is refused,
+  and so is `Result.from<number>(x)`. Name the error type as well:
+  `result<number, Error>(x)`, `Result.from<number, Error>(x)`.
+- **Breaking:** a contradictory explicit pair is accepted:
+  `result<number | Error, Invalid>(new Error())` is typed
+  `Result<number, Invalid>` although the value is a plain `Error`. Don't name
+  an error type the value can't be; let it infer.
 - `SuccessArm` carries a third marker, `[_error]?: never`, so that no `Failure`
   can pass as a `Success`.
 - Add `NotPossiblyAnError`, the type of `success`'s guard, exported from
