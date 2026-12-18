@@ -51,26 +51,21 @@ class ResultBox<R> {
 
   /**
    * Boxes a value-or-error: the counterpart of `result()`, both arms, with
-   * the same two overloads. Without type arguments the value's type splits
+   * the same signature. Without type arguments the value's type splits
    * into the arms: `Error` members go to the error arm, the rest to the
    * value arm, and any member that may hide an Error keeps a plain `Error`
    * in the error arm. With explicit type arguments `from<T, E>` names both
    * arms. For a `Result` already in hand — a factory's output, say — use
    * {@link box}: handed a whole object-valued `Result`, `from` lands its
    * `Success` half in the value arm and the result comes back nested.
-   * Passed bare as a callback rather than called, it is checked only for
-   * returning a Box, not against the Box type the callback declares; wrap it
-   * (`(v) => Result.from(v)`) to get that check.
+   * Passed bare as a callback (`values.map(Result.from)`), it infers and
+   * checks like a direct call.
    */
-  static from<V>(
-    value: V,
-  ): ResultBox<ResultValue<Exclude<V, Error>, ErrorArmOf<V>>>
-  static from<T, E extends Error = Error>(
-    value: T | E,
-  ): ResultBox<ResultValue<T, E>>
-  static from<T, E extends Error = Error>(
-    value: T | E,
-  ): ResultBox<ResultValue<T, E>> {
+  static from<V, E extends Error = ErrorArmOf<V>>(
+    value: V | NoInfer<E>,
+  ): ResultBox<
+    ResultValue<Exclude<V, Error>, E extends infer X extends Error ? X : never>
+  > {
     return notImplemented(value)
   }
 
