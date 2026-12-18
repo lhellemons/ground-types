@@ -429,10 +429,11 @@ describe('Result.from as a bare callback', () => {
 
   it('keeps the value and error arms for a bare promise callback', () => {
     const p = Promise.resolve(null as unknown as number | InvalidUser)
-    // eslint-disable-next-line @typescript-eslint/unbound-method -- under test
-    const boxed = p.then(Result.from)
-    expectTypeOf(boxed).toEqualTypeOf<
-      Promise<ReturnType<typeof Result.from<number | InvalidUser>>>
+    const unboxed = async () =>
+      // eslint-disable-next-line @typescript-eslint/unbound-method -- under test
+      (await p.then(Result.from)).unbox()
+    expectTypeOf(unboxed).returns.resolves.toEqualTypeOf<
+      ResultIndex<number, InvalidUser>
     >()
   })
 })
