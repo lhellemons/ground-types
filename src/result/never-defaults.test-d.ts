@@ -597,6 +597,27 @@ describe('result as a bare callback', () => {
     void [lift, liftBoth]
   })
 
+  it('refuses one explicit type argument on a value that may be an Error (Breaking)', () => {
+    const x = null as unknown as number | Invalid
+    // @ts-expect-error - name the error type as well: result<number, Error>(x)
+    void result<number>(x)
+    expectTypeOf(result<number, Error>(x)).toEqualTypeOf<
+      Result<number, Error>
+    >()
+  })
+
+  it('accepts a plain Error under a narrower explicit error type (known limit)', () => {
+    // Known limit, accepted by the owner (#204): the explicit pair's value
+    // type drops its `Error` members, so the plain Error is typed as Invalid.
+    const r: Result<number, Invalid> = result<number | Error, Invalid>(
+      new Error(),
+    )
+    expectTypeOf(result<number | Error, Invalid>(new Error())).toEqualTypeOf<
+      Result<number, Invalid>
+    >()
+    void r
+  })
+
   it('infers the value and error arms for a bare callback', () => {
     class Invalid extends Error {
       readonly code = 'invalid'
