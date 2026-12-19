@@ -640,6 +640,19 @@ describe('result as a bare callback', () => {
     void choose
   })
 
+  it('does not fit a bare result into a generic adapter with a broad declared return type (known limit)', () => {
+    // @ts-expect-error - name the type argument: xs.map(result<unknown>)
+    const wideMap = <T>(xs: T[]): Result<unknown, Error>[] => xs.map(result)
+    const wideThen = <T>(p: Promise<T>): Promise<Result<unknown, Error>> =>
+      // @ts-expect-error - name the type argument: p.then(result<unknown>)
+      p.then(result)
+    const wideMapNamed = <T>(xs: T[]): Result<unknown, Error>[] =>
+      xs.map(result<unknown>)
+    const wideThenNamed = <T>(p: Promise<T>): Promise<Result<unknown, Error>> =>
+      p.then(result<unknown>)
+    void [wideMap, wideThen, wideMapNamed, wideThenNamed]
+  })
+
   it('does not chain a bare result after a bare result in generic code (known limit)', () => {
     // @ts-expect-error - wrap the second: .then((x) => result(x))
     const bare = <T>(p: Promise<T>) => p.then(result).then(result)

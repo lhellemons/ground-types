@@ -440,6 +440,23 @@ describe('Result.from as a bare callback', () => {
     void choose
   })
 
+  it('does not fit a bare Result.from into a generic adapter with a broad declared return type (known limit)', () => {
+    type Wide = ReturnType<typeof Result.from<unknown>>
+    // @ts-expect-error - name the type argument: xs.map(Result.from<unknown>)
+    // eslint-disable-next-line @typescript-eslint/unbound-method -- under test
+    const wideMap = <T>(xs: T[]): Wide[] => xs.map(Result.from)
+    // @ts-expect-error - name the type argument: p.then(Result.from<unknown>)
+    // eslint-disable-next-line @typescript-eslint/unbound-method -- under test
+    const wideThen = <T>(p: Promise<T>): Promise<Wide> => p.then(Result.from)
+    const wideMapNamed = <T>(xs: T[]): Wide[] =>
+      // eslint-disable-next-line @typescript-eslint/unbound-method -- under test
+      xs.map(Result.from<unknown>)
+    const wideThenNamed = <T>(p: Promise<T>): Promise<Wide> =>
+      // eslint-disable-next-line @typescript-eslint/unbound-method -- under test
+      p.then(Result.from<unknown>)
+    void [wideMap, wideThen, wideMapNamed, wideThenNamed]
+  })
+
   it('keeps the inferred error arm for a generic wrapper annotated with it', () => {
     type Lifted<T> = ResultIndex<Exclude<T, Error>, ErrorArmOf<T>>
     const wrapped = <T>(x: T): Lifted<T> => Result.from(x).unbox()
