@@ -185,6 +185,12 @@ later is required.
   compile). Name the error type as well:
   `result<number, Error>(x)`, `Result.from<number, Error>(x)`; the second
   type argument sets the error arm.
+- **Breaking:** in generic code, a variable seeded by `result<T, E>(x)` or
+  `Result.from<T, E>(x).unbox()` no longer accepts a plain `Result<T, E>`:
+  `<T extends number, E extends Error>(x: T | E, fallback: Result<T, E>) => { let current = result<T, E>(x); current = fallback }`
+  is refused, because the seed's value arm is `Exclude<T, Error>`. Annotate
+  the variable: `let current: Result<T, E> = result<T, E>(x)`, and likewise
+  `let current: Result<T, E> = Result.from<T, E>(x).unbox()`.
 - **Breaking:** chaining a bare `result` after another bare `result` in
   generic code no longer compiles: `<T>(p: Promise<T>) => p.then(result).then(result)`
   is refused. Wrap the second: `.then((x) => result(x))`.

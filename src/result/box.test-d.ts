@@ -422,7 +422,8 @@ describe('Result.from as a bare callback', () => {
   })
 
   it('does not accept a Result<T, E> into a variable seeded by Result.from<T, E> in generic code (known limit)', () => {
-    // See result's counterpart: the value arm is `Exclude<T, Error>`.
+    // See result's counterpart: the value arm is `Exclude<T, Error>`. Accepted
+    // by the owner as a documented break (#204); annotate the variable.
     function choose<T extends number, E extends Error>(
       x: T | E,
       fallback: ResultIndex<T, E>,
@@ -431,7 +432,10 @@ describe('Result.from as a bare callback', () => {
       const seeded = current
       // @ts-expect-error - annotate: let current: Result<T, E> = ...
       current = fallback
-      return [seeded, current]
+      let annotated: ResultIndex<T, E> = Result.from<T, E>(x).unbox()
+      const first = annotated
+      annotated = fallback
+      return [seeded, current, first, annotated]
     }
     void choose
   })
