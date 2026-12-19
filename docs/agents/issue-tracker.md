@@ -67,9 +67,10 @@ gh issue close N -R lhellemons/ground-types
 Use `gh issue edit N -R lhellemons/ground-types --add-label 'ready-for-agent'`
 or `--remove-label` for ordinary triage.
 
-The controller alone writes the registry and its `factory:controller` label
-through `t3f controller`. Never use `gh` to triage, edit, comment on, or close
-the registry.
+The controller alone writes the registry body and its `factory:controller`
+label through `t3f controller`. The owner desk may write only `owner.show` and
+`owner.remind` log entries through `t3f controller`. Never use `gh` to triage,
+edit, comment on, or close the registry.
 
 ## Finish inventory
 
