@@ -469,25 +469,39 @@ factory restores both. No signature found closes this and keeps the
 direct-call inference above (#151).
 
 **Update, 2026-12-18:** superseded (#204): one signature per factory,
-`result<V, E extends Error = ErrorArmOf<V>>(value: V | NoInfer<E>)` (shorthand:
-the shipped signature writes the `ErrorArmOf` conditional out as `E`'s default
-and the error arm as `[E][E extends unknown ? 0 : never]`, because a
-signature that names a type of the module-private `internal.ts` cannot be
-emitted by a consumer of the built package, TS2742, and copying the
-shorthand back in would reintroduce that), replaces the overload pair and keeps both the direct-call inference and a
+`result<V, E extends Error = ErrorArmOf<V>>(value: V | NoInfer<E>)` (shorthand;
+see the end of this update for what ships), replaces the overload pair and keeps both the direct-call inference and a
 bare callback's value type and check (`[1, 2].map(result)` is
-`Result<number, never>[]`). The cost, two accepted regressions, is listed
-under **Breaking** in the CHANGELOG: one explicit type argument on a value
-that fits neither it nor its default error arm no longer compiles
-(`result<number>(x)` with `x: number | Error`), and a contradictory explicit
-pair is accepted (`result<number | Error, Invalid>(new Error())`). An explicit
-first type argument holding an `Error` member also changes:
-`result<number | Invalid, Error>(x)` is now `Result<number, Error>`. A bare
-`flatMap(result)` on array-valued input is the CHANGELOG's third such
-exception. In generic code a variable seeded by `result<T, E>(x)` (or
-`Result.from<T, E>(x).unbox()`) no longer accepts a plain `Result<T, E>`,
-because the value arm is `Exclude<T, Error>`; annotate the variable
-(`let current: Result<T, E> = result<T, E>(x)`), as the owner accepted.
+`Result<number, never>[]`). The accepted regressions are listed under
+**Breaking** in the CHANGELOG, each with its migration:
+
+- one explicit type argument on a value that fits neither it nor its default
+  error arm no longer compiles (`result<number>(x)` with `x: number | Error`;
+  name the error type as well);
+- a contradictory explicit pair is accepted
+  (`result<number | Error, Invalid>(new Error())`, typed
+  `Result<number, Invalid>`);
+- an explicit first type argument holding an `Error` member now leaves it out
+  of the value arm: `result<number | Invalid, Error>(x)` is
+  `Result<number, Error>`;
+- a bare `flatMap(result)` on array-valued input no longer compiles (name the
+  element type: `.flatMap<number | Error>(result)`);
+- in generic code, a bare `result` chained after another generic
+  Result-producing step no longer compiles
+  (`p.then(result).then(result)`, and `p.then((x) => result(x)).then(result)`;
+  wrap the second: `.then((x) => result(x))`);
+- in generic code, a variable seeded by `result<T, E>(x)` (or
+  `Result.from<T, E>(x).unbox()`) no longer accepts a plain `Result<T, E>`,
+  because the value arm is `Exclude<T, Error>`; annotate the variable
+  (`let current: Result<T, E> = result<T, E>(x)`).
+
+A bare `result` or `Result.from` in a generic adapter with a broad declared
+return type (`<T>(xs: T[]): Result<unknown, Error>[] => xs.map(result)`)
+fails too; name the type argument (`xs.map(result<unknown>)`). The shipped
+signature writes the `ErrorArmOf` conditional out as `E`'s default and the
+error arm as `[E][E extends unknown ? 0 : never]`, because a signature that
+names a type of the module-private `internal.ts` cannot be emitted by a
+consumer of the built package (TS2742).
 
 **Update, 2026-11-22:** decided in the 2026-11-22 amendment below (#101): no
 `stack` marker; the residual above stands as written. The 2026-11-15 note
