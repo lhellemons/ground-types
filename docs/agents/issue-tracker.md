@@ -87,11 +87,12 @@ gh api --method GET --paginate 'repos/lhellemons/ground-types/issues?state=open&
 ## Verify the t3f destination before tracker writes
 
 `t3f` resolves its tracker destination from the worktree's `origin` remote.
-Before any `t3f` tracker write, including a registry write, run
-`t3f tracker probe` and confirm that `host` is `github.com` and `project` is
-`lhellemons/ground-types`. If either value differs or the probe fails, stop
-before writing to the tracker. Local wake bookkeeping proceeds independently
-of the tracker probe.
+The owner desk's `owner.show` and `owner.remind` log records are exempt from
+the probe. Before every other `t3f` tracker write, including other registry
+writes, run `t3f tracker probe` and confirm that `host` is `github.com` and
+`project` is `lhellemons/ground-types`. If either value differs or the probe
+fails, stop before writing to the tracker. Local wake bookkeeping proceeds
+independently of the tracker probe.
 
 ## Wayfinder maps and tickets
 
