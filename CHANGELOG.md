@@ -173,7 +173,10 @@ later is required.
 - **Breaking:** the one-type-argument form `result<X>(v)` binds the
   splitting signature: `result<number>(5)` is `Result<number, never>`,
   `result<number>(x)` with `x: any` is too, and
-  `result<number | Invalid>(x)` is `Result<number, Invalid>`.
+  `result<number | Invalid>(x)` is `Result<number, Invalid>`. An instantiation
+  expression follows: `ReturnType<typeof result<number>>` was
+  `Result<number, Error>` and is `Result<number, never>`, and `Result.from<number>`
+  the same. Name the error type: `typeof result<number, Error>`.
 - **Breaking:** an explicit first type argument holding an `Error` member
   now has it leave the value arm, and the second argument sets the error arm:
   `result<number | Invalid, Error>(x)` is
@@ -194,13 +197,19 @@ later is required.
 - **Breaking:** a bare `result` no longer fits a generic helper with a broad
   declared return type:
   `const wideMap = <T>(xs: T[]): Result<unknown, Error>[] => xs.map(result)`
-  is refused, and so are `p.then(result)` and the `Result.from` forms with the
-  matching declared return. Name the type argument (`xs.map(result<unknown>)`,
+  is refused, and so are `p.then(result)`, `Array.from(xs, result)`,
+  `Promise.all(xs.map(result))` and the `Result.from` forms with the matching
+  declared return. Name the type argument (`xs.map(result<unknown>)`,
   `Result.from<unknown>`), or drop the return annotation and let the helper's
   return type be inferred.
-- **Breaking:** chaining a bare `result` after another bare `result` in
-  generic code no longer compiles: `<T>(p: Promise<T>) => p.then(result).then(result)`
-  is refused. Wrap the second: `.then((x) => result(x))`.
+- **Breaking:** in generic code, a bare `result` chained after another generic
+  Result-producing step no longer compiles:
+  `<T>(p: Promise<T>) => p.then(result).then(result)` is refused, and so is
+  `p.then((x) => result(x)).then(result)`. Wrap the second:
+  `.then((x) => result(x))`.
+- **Breaking:** a bare `result` no longer takes a nested promise:
+  with `p: Promise<Promise<number>>`, `p.then(result)` is refused. Resolve it
+  first: `Promise.resolve(p).then(result)`.
 - **Breaking:** a bare `result` passed to `flatMap` on array-valued input no
   longer compiles: `[[1, 2], [3]].flatMap(result)` is refused, because
   `flatMap` infers `number` and the callback may return `Failure<number[],

@@ -671,12 +671,30 @@ describe('result as a bare callback', () => {
     void [bare, wrapped]
   })
 
+  it('does not take a nested promise as a bare then callback (Breaking)', () => {
+    const p = null as unknown as Promise<Promise<number>>
+    // @ts-expect-error - resolve it first: Promise.resolve(p).then(result)
+    void p.then(result)
+    expectTypeOf(Promise.resolve(p).then(result)).toEqualTypeOf<
+      Promise<Result<number, never>>
+    >()
+  })
+
+  it('reads an instantiation expression as the direct call (Breaking)', () => {
+    expectTypeOf<ReturnType<typeof result<number>>>().toEqualTypeOf<
+      Result<number, never>
+    >()
+    expectTypeOf<ReturnType<typeof result<number, Error>>>().toEqualTypeOf<
+      Result<number, Error>
+    >()
+  })
+
   it('refuses a bare flatMap callback on array-valued input (Breaking)', () => {
     const nested = [[1, 2], [3]]
     // @ts-expect-error - name the element type: flatMap<number | Error>(result)
     void nested.flatMap(result)
-    expectTypeOf(nested.flatMap<number | Error>(result)).toMatchTypeOf<
-      unknown[]
+    expectTypeOf(nested.flatMap<number | Error>(result)).toEqualTypeOf<
+      (number | Error)[]
     >()
   })
 

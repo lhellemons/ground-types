@@ -109,6 +109,54 @@ describe(
       if (work) rmSync(work, { recursive: true, force: true })
     })
 
+    it('cannot serialize a bare chain of three or more steps (known limit)', () => {
+      // Each step repeats the written-out default error arm, so the type grows
+      // past what declaration emit prints. `--noEmit` passes.
+      const chains = `
+import { result } from '@lhellemons/ground-types/result'
+export const chain3 = <T>(p: Promise<T>) =>
+  p
+    .then(result)
+    .then((x) => result(x))
+    .then((x) => result(x))
+export const map4 = <T>(xs: T[]) =>
+  xs.map(result).map(result).map(result).map(result)
+`
+      const { diagnostics } = compile({ 'chains.ts': chains }, true)
+      expect(diagnostics).toHaveLength(2)
+      for (const d of diagnostics) expect(d).toContain('TS7056')
+    })
+
+    it('emits a deep chain with an annotated return type or a named first type argument', () => {
+      const migrated = `
+import { result } from '@lhellemons/ground-types/result'
+import type { Result } from '@lhellemons/ground-types/result'
+export const chainAnnotated = <T>(
+  p: Promise<T>,
+): Promise<Result<Exclude<T, Error>, Error>> =>
+  p
+    .then(result)
+    .then((x) => result(x))
+    .then((x) => result(x))
+export const chainNamed = <T>(p: Promise<T>) =>
+  p
+    .then(result<unknown>)
+    .then((x) => result(x))
+    .then((x) => result(x))
+export const mapAnnotated = <T>(xs: T[]): Result<Exclude<T, Error>, Error>[] =>
+  xs.map(result).map(result).map(result).map(result)
+export const mapNamed = <T>(xs: T[]) =>
+  xs.map(result<unknown>).map(result).map(result).map(result)
+`
+      const emitted = compile({ 'migrated.ts': migrated }, true)
+      expect(emitted.diagnostics).toEqual([])
+      const declarations = emitted.declarations['migrated.d.ts'] ?? ''
+      expect(declarations).toContain('mapNamed')
+      expect(
+        compile({ 'migrated.d.ts': declarations }, false).diagnostics,
+      ).toEqual([])
+    })
+
     it('emits, and the emitted declarations check and carry both arms, for generic wrappers of result', () => {
       const emitted = compile({ 'consumer.ts': consumer }, true)
       expect(emitted.diagnostics).toEqual([])
