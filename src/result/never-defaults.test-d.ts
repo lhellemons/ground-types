@@ -622,7 +622,8 @@ describe('result as a bare callback', () => {
   it('does not accept a Result<T, E> into a variable seeded by result<T, E> in generic code (known limit)', () => {
     // The value arm is `Exclude<T, Error>`, which TypeScript leaves unresolved
     // for a generic `T`; main's explicit overload returned `Result<T, E>`.
-    // Pinned for the owner's decision (#204); annotate the variable.
+    // Accepted by the owner as a documented break (#204); annotate the
+    // variable.
     function choose<T extends number, E extends Error>(
       x: T | E,
       fallback: Result<T, E>,

@@ -484,7 +484,10 @@ pair is accepted (`result<number | Error, Invalid>(new Error())`). An explicit
 first type argument holding an `Error` member also changes:
 `result<number | Invalid, Error>(x)` is now `Result<number, Error>`. A bare
 `flatMap(result)` on array-valued input is the CHANGELOG's third such
-exception.
+exception. In generic code a variable seeded by `result<T, E>(x)` (or
+`Result.from<T, E>(x).unbox()`) no longer accepts a plain `Result<T, E>`,
+because the value arm is `Exclude<T, Error>`; annotate the variable
+(`let current: Result<T, E> = result<T, E>(x)`), as the owner accepted.
 
 **Update, 2026-11-22:** decided in the 2026-11-22 amendment below (#101): no
 `stack` marker; the residual above stands as written. The 2026-11-15 note
