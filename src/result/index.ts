@@ -6,13 +6,7 @@ import type { CurryableMapper, Mapper } from '../fn/index.js'
 /* The phantom-handle symbols and their readers live in ./internal.ts — a
    module deliberately absent from the exports map — so `/result/box` can
    restate member types with them without them becoming public API. */
-import type {
-  _value,
-  _error,
-  ValueOf,
-  ErrorOf,
-  ErrorArmOf,
-} from './internal.js'
+import type { _value, _error, ValueOf, ErrorOf } from './internal.js'
 
 /* Captured when the module loads: the function-inspection intrinsics that
    `isClassLike` and `isUsableClass` call. `regExpExec` is
@@ -97,14 +91,21 @@ export type Result<T, E extends Error = Error> = Success<T, E> | Failure<T, E>
  * an `Error` (an object type, `unknown`) keeps a plain `Error` in the
  * error arm; only a primitive, `null` or `undefined` contributes none.
  * With explicit type arguments, `result<T, E>` names both arms.
- * Passed bare as a callback rather than called, its return is not checked
- * against the return type the callback declares, and its value type is not
- * inferred; wrap it (`(v) => result(v)`) to get both.
+ * Passed bare as a callback to `map` or `then` on a concrete type
+ * (`values.map(result)`), it infers and checks like a direct call; the
+ * exceptions are listed in docs/adr/0001-unboxed-maybe-and-result.md.
  */
-export function result<V>(value: V): Result<Exclude<V, Error>, ErrorArmOf<V>>
-export function result<T, E extends Error = Error>(value: T | E): Result<T, E>
-export function result<T, E extends Error = Error>(value: T | E): Result<T, E> {
-  return value as unknown as Result<T, E>
+export function result<
+  V,
+  E extends Error = V extends Error
+    ? V
+    : V extends string | number | boolean | bigint | symbol | null | undefined
+      ? never
+      : Error,
+>(
+  value: V | NoInfer<E>,
+): Result<Exclude<V, Error>, [E][E extends unknown ? 0 : never]> {
+  return value as never
 }
 
 /**

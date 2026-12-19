@@ -1,5 +1,5 @@
 /* Type-level pins for the never defaults, the `success` guard, the `Success`
-   marker and `result()`'s splitting overload (docs/adr/0001-unboxed-maybe-
+   marker and `result()`'s splitting signature (docs/adr/0001-unboxed-maybe-
    and-result.md, the 2026-11-14 amendment): the early returns that need no
    type arguments, both ADR 0001 guarantees, and every Breaking case. */
 /* eslint-disable @typescript-eslint/no-empty-object-type -- `{}` is the point: the guard and the error arm must treat the empty object as a value an Error fits */
@@ -13,6 +13,7 @@ import {
   success,
   tryCatch,
 } from './index.js'
+import type { ErrorArmOf } from './internal.js'
 import type { Failure, NotPossiblyAnError, Result, Success } from './index.js'
 import { definePrimitiveValueObject } from '../value-object/index.js'
 import type { Branded } from '../brand/index.js'
@@ -159,17 +160,18 @@ describe('ADR 0001 safety properties', () => {
     expectTypeOf(result(email)).toEqualTypeOf<
       Result<Branded<string, 'Email'>, never>
     >()
-    expectTypeOf(result(5 as number)).toEqualTypeOf<Result<number, never>>()
+    const five: number = 5
+    expectTypeOf(result(five)).toEqualTypeOf<Result<number, never>>()
     expectTypeOf(result(null)).toEqualTypeOf<Result<null, never>>()
     // `undefined` is on `ErrorArmOf`'s primitive list: dropping it gives the
     // `undefined` member of a union an `Error` arm.
     expectTypeOf(result(undefined as number | undefined)).toEqualTypeOf<
       Result<number | undefined, never>
     >()
-    expectTypeOf(result(true as boolean)).toEqualTypeOf<
-      Result<boolean, never>
-    >()
-    expectTypeOf(result(1n as bigint)).toEqualTypeOf<Result<bigint, never>>()
+    const yes: boolean = Boolean(1)
+    expectTypeOf(result(yes)).toEqualTypeOf<Result<boolean, never>>()
+    const big: bigint = 1n
+    expectTypeOf(result(big)).toEqualTypeOf<Result<bigint, never>>()
     expectTypeOf(result(Symbol('s'))).toEqualTypeOf<Result<symbol, never>>()
   })
 
@@ -507,7 +509,8 @@ describe('a variable seeded by an unannotated constructor call keeps the narrowe
     // @ts-expect-error - Breaking: annotate the variable, or seed it with failure<Invalid, number>
     last = wider
     // `result(primitive)` seeds a Result with no error arm at all.
-    let seeded = result(5 as number)
+    const five: number = 5
+    let seeded = result(five)
     expectTypeOf(seeded).toEqualTypeOf<Result<number, never>>()
     // @ts-expect-error - Breaking: the seed has no error arm; 0.4.0 took this
     seeded = null as unknown as Failure<number, Invalid>
@@ -549,21 +552,19 @@ describe('catchOnly and the tryCatch class list keep their error type under the 
   })
 })
 
-describe('result callback known limits', () => {
-  it('accepts a bare callback with an incompatible promise return type (Breaking)', () => {
-    // Known limit: the bare generic bypasses the return-type check.
-    expectTypeOf(Promise.resolve(1).then<string>(result)).toEqualTypeOf<
-      Promise<string>
-    >()
+describe('result as a bare callback', () => {
+  it('refuses a bare callback with an incompatible promise return type', () => {
+    // @ts-expect-error - the bare factory is checked like the wrapper
+    void Promise.resolve(1).then<string>(result)
     // @ts-expect-error - the wrapper checks the actual number Result
     void Promise.resolve(1).then<string>((v: number) => result(v))
   })
 
-  it('accepts a bare callback with an incompatible error arm (Breaking)', () => {
+  it('refuses a bare callback with an incompatible error arm', () => {
     class Invalid extends Error {
       readonly code = 'invalid'
     }
-    // Known limit: a plain Error can be returned under the Invalid type.
+    // @ts-expect-error - a plain Error is not Invalid
     const f: (e: Error) => Result<number, Invalid> = result
     // @ts-expect-error - the wrapper preserves the plain Error arm
     const wrapped: (e: Error) => Result<number, Invalid> = (e: Error) =>
@@ -571,21 +572,145 @@ describe('result callback known limits', () => {
     void [f, wrapped]
   })
 
-  it('accepts a bare callback for any declared return type (Breaking)', () => {
+  it('checks a bare callback against its declared return type', () => {
     const f: (v: number) => number = result
+    // @ts-expect-error - a number Result is not a string
     const stringReturn: (v: number) => string = result
     // @ts-expect-error - the wrapper checks the incompatible string return
     const wrapped: (v: number) => string = (v: number) => result(v)
     void [f, stringReturn, wrapped]
   })
 
-  it('loses the value arm for a bare array callback (Breaking)', () => {
-    expectTypeOf([1, 2].map(result)).toEqualTypeOf<Result<unknown, Error>[]>()
+  it('keeps the value arm for a bare array callback', () => {
+    expectTypeOf([1, 2].map(result)).toEqualTypeOf<Result<number, never>[]>()
   })
 
-  it('infers unknown value and Error arms for a bare promise callback', () => {
+  it('keeps a generic error arm through an explicit-type-argument wrapper', () => {
+    function lift<E extends Error>(v: number | E): Result<number, E> {
+      return result<number, E>(v)
+    }
+    function liftBoth<T, E extends Error>(v: T | E): Result<T, E> {
+      return result<T, E>(v)
+    }
+    void [lift, liftBoth]
+  })
+
+  it('spells the default error arm as ErrorArmOf does', () => {
+    // The signature writes the default out (it cannot name the module-private
+    // alias in a built consumer's declarations), so pin the two as one.
+    const mixed = null as unknown as number | Invalid
+    expectTypeOf(result(mixed)).toEqualTypeOf<
+      Result<number, ErrorArmOf<number | Invalid>>
+    >()
+    const unknownValue: unknown = null
+    expectTypeOf(result(unknownValue)).toEqualTypeOf<
+      Result<unknown, ErrorArmOf<unknown>>
+    >()
+    const shaped = null as unknown as { code: string } | undefined
+    expectTypeOf(result(shaped)).toEqualTypeOf<
+      Result<
+        { code: string } | undefined,
+        ErrorArmOf<{ code: string } | undefined>
+      >
+    >()
+    const primitive = null as unknown as string | undefined
+    expectTypeOf(result(primitive)).toEqualTypeOf<
+      Result<string | undefined, ErrorArmOf<string | undefined>>
+    >()
+  })
+
+  it('does not accept a Result<T, E> into a variable seeded by result<T, E> in generic code (known limit)', () => {
+    // The value arm is `Exclude<T, Error>`, which TypeScript leaves unresolved
+    // for a generic `T`; main's explicit overload returned `Result<T, E>`.
+    // Accepted by the owner as a documented break (#204); annotate the
+    // variable.
+    function choose<T extends number, E extends Error>(
+      x: T | E,
+      fallback: Result<T, E>,
+    ) {
+      let current = result<T, E>(x)
+      const seeded = current
+      // @ts-expect-error - annotate: let current: Result<T, E> = result<T, E>(x)
+      current = fallback
+      let annotated: Result<T, E> = result<T, E>(x)
+      const first = annotated
+      annotated = fallback
+      return [seeded, current, first, annotated]
+    }
+    void choose
+  })
+
+  it('does not fit a bare result into a generic adapter with a broad declared return type (known limit)', () => {
+    // @ts-expect-error - name the type argument: xs.map(result<unknown>)
+    const wideMap = <T>(xs: T[]): Result<unknown, Error>[] => xs.map(result)
+    const wideThen = <T>(p: Promise<T>): Promise<Result<unknown, Error>> =>
+      // @ts-expect-error - name the type argument: p.then(result<unknown>)
+      p.then(result)
+    const wideMapNamed = <T>(xs: T[]): Result<unknown, Error>[] =>
+      xs.map(result<unknown>)
+    const wideThenNamed = <T>(p: Promise<T>): Promise<Result<unknown, Error>> =>
+      p.then(result<unknown>)
+    void [wideMap, wideThen, wideMapNamed, wideThenNamed]
+  })
+
+  it('does not chain a bare result after a bare result in generic code (known limit)', () => {
+    // @ts-expect-error - wrap the second: .then((x) => result(x))
+    const bare = <T>(p: Promise<T>) => p.then(result).then(result)
+    const wrapped = <T>(p: Promise<T>) => p.then(result).then((x) => result(x))
+    void [bare, wrapped]
+  })
+
+  it('refuses a bare flatMap callback on array-valued input (Breaking)', () => {
+    const nested = [[1, 2], [3]]
+    // @ts-expect-error - name the element type: flatMap<number | Error>(result)
+    void nested.flatMap(result)
+    expectTypeOf(nested.flatMap<number | Error>(result)).toMatchTypeOf<
+      unknown[]
+    >()
+  })
+
+  it('keeps the inferred error arm for a generic wrapper annotated with it', () => {
+    type Lifted<T> = Result<Exclude<T, Error>, ErrorArmOf<T>>
+    const wrapped = <T>(x: T): Lifted<T> => result(x)
+    void wrapped
+  })
+
+  it('refuses one explicit type argument on a value that may be an Error (Breaking)', () => {
+    const x = null as unknown as number | Invalid
+    // @ts-expect-error - name the error type as well: result<number, Error>(x)
+    void result<number>(x)
+    expectTypeOf(result<number, Error>(x)).toEqualTypeOf<
+      Result<number, Error>
+    >()
+  })
+
+  it('accepts a plain Error under a narrower explicit error type (known limit)', () => {
+    // Known limit, accepted by the owner (#204): the explicit pair's value
+    // type drops its `Error` members, so the plain Error is typed as Invalid.
+    const r: Result<number, Invalid> = result<number | Error, Invalid>(
+      new Error(),
+    )
+    expectTypeOf(result<number | Error, Invalid>(new Error())).toEqualTypeOf<
+      Result<number, Invalid>
+    >()
+    void r
+  })
+
+  it('infers the value and error arms for a bare callback', () => {
+    class Invalid extends Error {
+      readonly code = 'invalid'
+    }
+    const mixed = null as unknown as (number | Invalid)[]
+    expectTypeOf(mixed.map(result)).toEqualTypeOf<Result<number, Invalid>[]>()
     expectTypeOf(Promise.resolve(1).then(result)).toEqualTypeOf<
-      Promise<Result<unknown, Error>>
+      Promise<Result<number, never>>
+    >()
+    expectTypeOf(
+      Promise.resolve(null as unknown as number | Invalid).then(result),
+    ).toEqualTypeOf<Promise<Result<number, Invalid>>>()
+    const x = null as unknown as number | Invalid
+    expectTypeOf(result<number | Invalid, Error>(x)).toEqualTypeOf<
+      Result<number, Error>
     >()
   })
 })

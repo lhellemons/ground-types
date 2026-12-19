@@ -170,20 +170,38 @@ later is required.
   variable.
 - **Breaking:** `failure<E>(e)` now has phantom `T = never`, where it had
   `unknown`.
-- **Breaking:** the one-type-argument form `result<X>(v)` binds the new
-  overload: `result<number>(5)` is `Result<number, never>`,
+- **Breaking:** the one-type-argument form `result<X>(v)` binds the
+  splitting signature: `result<number>(5)` is `Result<number, never>`,
   `result<number>(x)` with `x: any` is too, and
   `result<number | Invalid>(x)` is `Result<number, Invalid>`.
-- **Breaking:** passed bare as a callback rather than called, `result` and
-  `Result.from` lose the value type v0.4.0 inferred:
-  `Promise.resolve(1).then(result)` is `Promise<Result<unknown, Error>>` and
-  `[1, 2].map(result)` is `Result<unknown, Error>[]`, where v0.4.0 inferred
-  `number` in the value arm. They are also accepted where v0.4.0 refused them:
-  `result` for any return type the callback declares
-  (`const f: (v: number) => string = result`,
-  `Promise.resolve(1).then<string>(result)`), and `Result.from` for any Box
-  type it declares. Wrap the factory, for example `(v: number) => result(v)`,
-  to get both the value type and the check back.
+- **Breaking:** an explicit first type argument holding an `Error` member
+  now has it leave the value arm, and the second argument sets the error arm:
+  `result<number | Invalid, Error>(x)` is
+  `Result<number, Error>`, where it was `Result<number | Invalid, Error>`.
+- **Breaking:** one explicit type argument on a value that fits neither it nor
+  its default error arm no longer compiles: `result<number>(x)` with
+  `x: number | Error` is refused, and so is `Result.from<number>(x)`
+  (`result<number | Invalid>(mixed)` and `result<unknown>(new Error())` still
+  compile). Name the error type as well:
+  `result<number, Error>(x)`, `Result.from<number, Error>(x)`; the second
+  type argument sets the error arm.
+- **Breaking:** in generic code, a variable seeded by `result<T, E>(x)` or
+  `Result.from<T, E>(x).unbox()` no longer accepts a plain `Result<T, E>`:
+  `<T extends number, E extends Error>(x: T | E, fallback: Result<T, E>) => { let current = result<T, E>(x); current = fallback }`
+  is refused, because the seed's value arm is `Exclude<T, Error>`. Annotate
+  the variable: `let current: Result<T, E> = result<T, E>(x)`, and likewise
+  `let current: Result<T, E> = Result.from<T, E>(x).unbox()`.
+- **Breaking:** chaining a bare `result` after another bare `result` in
+  generic code no longer compiles: `<T>(p: Promise<T>) => p.then(result).then(result)`
+  is refused. Wrap the second: `.then((x) => result(x))`.
+- **Breaking:** a bare `result` passed to `flatMap` on array-valued input no
+  longer compiles: `[[1, 2], [3]].flatMap(result)` is refused, because
+  `flatMap` infers `number` and the callback may return `Failure<number[],
+Error>`. Name the element type: `.flatMap<number | Error>(result)`.
+- **Breaking:** a contradictory explicit pair is accepted, by `result` and by
+  `Result.from` alike: `result<number | Error, Invalid>(new Error())` is typed
+  `Result<number, Invalid>` although the value is a plain `Error`. Don't name
+  an error type the value can't be; let it infer.
 - `SuccessArm` carries a third marker, `[_error]?: never`, so that no `Failure`
   can pass as a `Success`.
 - Add `NotPossiblyAnError`, the type of `success`'s guard, exported from

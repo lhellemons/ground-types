@@ -19,6 +19,7 @@ import ts from 'typescript'
  */
 const here = dirname(fileURLToPath(import.meta.url))
 const resultEntry = resolve(here, '../../src/result/index.js')
+const boxEntry = resolve(here, '../../src/result/box.js')
 const consumerPath = resolve(here, 'consumer.ts')
 
 const consumer = `
@@ -312,5 +313,23 @@ describe('declaration emit for a consumer', { timeout: 30_000 }, () => {
     // list names `ValueOf`.
     expect(parseAll[0]).toContain('internal.js").ValueOf<')
     expect(parseAll[0]).toContain('.Failed<')
+  })
+
+  it('emits a checkable declaration for a generic wrapper of result and Result.from (#204)', () => {
+    // The factories' signatures must emit as nameable types here, and the
+    // emitted declaration must check; the built package's own constraint
+    // (no module-private name) is pinned in built-package.test.ts.
+    const wrappers = `
+import { result } from ${JSON.stringify(resultEntry)}
+import { Result as Box } from ${JSON.stringify(boxEntry)}
+export const lift = <T>(x: T) => result(x)
+export const liftBox = <T>(x: T) => Box.from(x).unbox()
+export const mapped = <T>(xs: T[]) => xs.map(result)
+export const chained = <T>(p: Promise<T>) => p.then(result)
+`
+    const { diagnostics, declarations } = compile(true, wrappers)
+    expect(diagnostics).toEqual([])
+    expect(declarations).toContain('lift')
+    expect(compile(false, declarations).diagnostics).toEqual([])
   })
 })

@@ -7,6 +7,7 @@ import type {
   Result as ResultIndex,
   Success,
 } from './index.js'
+import type { ErrorArmOf } from './internal.js'
 import { pipe } from '../fn/index.js'
 
 /**
@@ -46,8 +47,8 @@ const queried = Result.from<number, Err<1>>(0)
 
 describe('ways in', () => {
   it("from is the boundary lift, and its inference is its counterpart's exactly", () => {
-    // Both take the same two overloads: without type arguments a union
-    // splits into the arms, and naming a type argument means naming both.
+    // Both take the same signature: without type arguments a union splits
+    // into the arms, and naming a type argument means naming both.
     const fromParity = result(numberOrError)
     void fromParity
     // `.branded`: the two sides are the same type built through different
@@ -361,14 +362,114 @@ describe('the merged name', () => {
   })
 })
 
-describe('Result.from callback known limits', () => {
-  it('accepts a bare number callback declared to return a string Box (Breaking)', () => {
+describe('Result.from as a bare callback', () => {
+  it('refuses a bare number callback declared to return a string Box', () => {
     type StringBox = ReturnType<typeof Result.from<string>>
-    // Known limit: the bare generic bypasses the return-type check.
+    // @ts-expect-error - the bare factory is checked like the wrapper
     // eslint-disable-next-line @typescript-eslint/unbound-method -- under test
     const bare: (v: number) => StringBox = Result.from
     // @ts-expect-error - the wrapper checks the actual number Box
     const wrapped: (v: number) => StringBox = (v: number) => Result.from(v)
     void [bare, wrapped]
+  })
+
+  it('refuses a bare plain-Error callback declared to return a narrower error arm', () => {
+    type InvalidBox = ReturnType<typeof Result.from<number, InvalidUser>>
+    // @ts-expect-error - a plain Error is not InvalidUser
+    // eslint-disable-next-line @typescript-eslint/unbound-method -- under test
+    const bare: (e: Error) => InvalidBox = Result.from
+    void bare
+  })
+
+  it('keeps the value and error arms for a bare array callback', () => {
+    const mixed = null as unknown as (number | InvalidUser)[]
+    // eslint-disable-next-line @typescript-eslint/unbound-method -- under test
+    const boxes = mixed.map(Result.from)
+    expectTypeOf(boxes[0].unbox()).toEqualTypeOf<
+      ResultIndex<number, InvalidUser>
+    >()
+  })
+
+  it('refuses one explicit type argument on a value that may be an Error (Breaking)', () => {
+    const x = null as unknown as number | InvalidUser
+    // @ts-expect-error - name the error type as well: Result.from<number, Error>(x)
+    void Result.from<number>(x)
+    expectTypeOf(Result.from<number, Error>(x).unbox()).toEqualTypeOf<
+      ResultIndex<number, Error>
+    >()
+  })
+
+  it('accepts a plain Error under a narrower explicit error type (known limit)', () => {
+    // Known limit, accepted by the owner (#204): see result's counterpart.
+    expectTypeOf(
+      Result.from<number | Error, InvalidUser>(new Error()).unbox(),
+    ).toEqualTypeOf<ResultIndex<number, InvalidUser>>()
+  })
+
+  it('keeps a generic error arm through an explicit-type-argument wrapper', () => {
+    function lift<E extends Error>(v: number | E) {
+      return Result.from<number, E>(v)
+    }
+    function liftChecked<E extends Error>(
+      v: number | E,
+    ): ResultIndex<number, E> {
+      return Result.from<number, E>(v).unbox()
+    }
+    expectTypeOf(lift(userError).unbox()).toEqualTypeOf<
+      ResultIndex<number, Err<1>>
+    >()
+    void liftChecked
+  })
+
+  it('does not accept a Result<T, E> into a variable seeded by Result.from<T, E> in generic code (known limit)', () => {
+    // See result's counterpart: the value arm is `Exclude<T, Error>`. Accepted
+    // by the owner as a documented break (#204); annotate the variable.
+    function choose<T extends number, E extends Error>(
+      x: T | E,
+      fallback: ResultIndex<T, E>,
+    ) {
+      let current = Result.from<T, E>(x).unbox()
+      const seeded = current
+      // @ts-expect-error - annotate: let current: Result<T, E> = ...
+      current = fallback
+      let annotated: ResultIndex<T, E> = Result.from<T, E>(x).unbox()
+      const first = annotated
+      annotated = fallback
+      return [seeded, current, first, annotated]
+    }
+    void choose
+  })
+
+  it('does not fit a bare Result.from into a generic adapter with a broad declared return type (known limit)', () => {
+    type Wide = ReturnType<typeof Result.from<unknown>>
+    // @ts-expect-error - name the type argument: xs.map(Result.from<unknown>)
+    // eslint-disable-next-line @typescript-eslint/unbound-method -- under test
+    const wideMap = <T>(xs: T[]): Wide[] => xs.map(Result.from)
+    // @ts-expect-error - name the type argument: p.then(Result.from<unknown>)
+    // eslint-disable-next-line @typescript-eslint/unbound-method -- under test
+    const wideThen = <T>(p: Promise<T>): Promise<Wide> => p.then(Result.from)
+    const wideMapNamed = <T>(xs: T[]): Wide[] =>
+      // eslint-disable-next-line @typescript-eslint/unbound-method -- under test
+      xs.map(Result.from<unknown>)
+    const wideThenNamed = <T>(p: Promise<T>): Promise<Wide> =>
+      // eslint-disable-next-line @typescript-eslint/unbound-method -- under test
+      p.then(Result.from<unknown>)
+    void [wideMap, wideThen, wideMapNamed, wideThenNamed]
+  })
+
+  it('keeps the inferred error arm for a generic wrapper annotated with it', () => {
+    type Lifted<T> = ResultIndex<Exclude<T, Error>, ErrorArmOf<T>>
+    const wrapped = <T>(x: T): Lifted<T> => Result.from(x).unbox()
+    void wrapped
+  })
+
+  it('keeps the value and error arms for a bare promise callback', () => {
+    const p = Promise.resolve(null as unknown as number | InvalidUser)
+    const unboxed = async () =>
+      // eslint-disable-next-line @typescript-eslint/unbound-method -- under test
+      (await p.then(Result.from)).unbox()
+    expectTypeOf(unboxed).returns.resolves.toEqualTypeOf<
+      ResultIndex<number, InvalidUser>
+    >()
   })
 })
