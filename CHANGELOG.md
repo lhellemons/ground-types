@@ -191,6 +191,13 @@ later is required.
   is refused, because the seed's value arm is `Exclude<T, Error>`. Annotate
   the variable: `let current: Result<T, E> = result<T, E>(x)`, and likewise
   `let current: Result<T, E> = Result.from<T, E>(x).unbox()`.
+- **Breaking:** a bare `result` no longer fits a generic helper with a broad
+  declared return type:
+  `const wideMap = <T>(xs: T[]): Result<unknown, Error>[] => xs.map(result)`
+  is refused, and so are `p.then(result)` and the `Result.from` forms with the
+  matching declared return. Name the type argument (`xs.map(result<unknown>)`,
+  `Result.from<unknown>`), or drop the return annotation and let the helper's
+  return type be inferred.
 - **Breaking:** chaining a bare `result` after another bare `result` in
   generic code no longer compiles: `<T>(p: Promise<T>) => p.then(result).then(result)`
   is refused. Wrap the second: `.then((x) => result(x))`.

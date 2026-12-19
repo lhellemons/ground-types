@@ -497,7 +497,10 @@ bare callback's value type and check (`[1, 2].map(result)` is
 
 A bare `result` or `Result.from` in a generic adapter with a broad declared
 return type (`<T>(xs: T[]): Result<unknown, Error>[] => xs.map(result)`)
-fails too; name the type argument (`xs.map(result<unknown>)`). The shipped
+fails too; name the type argument (`xs.map(result<unknown>)`,
+`Result.from<unknown>`), or drop the return annotation and let the helper's
+return type be inferred. The owner accepted this as a documented break. The
+shipped
 signature writes the `ErrorArmOf` conditional out as `E`'s default and the
 error arm as `[E][E extends unknown ? 0 : never]`, because a signature that
 names a type of the module-private `internal.ts` cannot be emitted by a

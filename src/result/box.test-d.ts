@@ -441,6 +441,7 @@ describe('Result.from as a bare callback', () => {
   })
 
   it('does not fit a bare Result.from into a generic adapter with a broad declared return type (known limit)', () => {
+    // Accepted by the owner as a documented break (#204).
     type Wide = ReturnType<typeof Result.from<unknown>>
     // @ts-expect-error - name the type argument: xs.map(Result.from<unknown>)
     // eslint-disable-next-line @typescript-eslint/unbound-method -- under test
