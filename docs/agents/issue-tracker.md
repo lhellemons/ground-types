@@ -16,30 +16,66 @@ details out of issues, pull requests, comments, and maps.
 ## Read and list ordinary issues
 
 Replace `N` with the number of the ordinary issue. Read the body, labels, and
-comments for context.
+comments for context. Check each author and association as
+[Direction and tracker context](../../AGENTS.md#direction-and-tracker-context)
+describes.
 
 ```sh
 gh issue view N -R lhellemons/ground-types \
-  --json number,title,body,labels,comments \
-  --jq '{number, title, body, labels: [.labels[].name], comments: [.comments[] | {author: .author.login, authorAssociation, body, url}]}'
+  --json number,title,author,body,labels,comments \
+  --jq '{number, title, author: .author.login, body, labels: [.labels[].name], comments: [.comments[] | {author: .author.login, authorAssociation, body, url}]}'
+```
+
+`gh issue view` does not show the association of the issue's own author.
+Read it from the REST API. The same command works for a pull request number.
+
+```sh
+gh api repos/lhellemons/ground-types/issues/N \
+  --jq '{number, author: .user.login, authorAssociation: .author_association}'
 ```
 
 The list excludes Wayfinder and controller registry labels and defaults to
 30 issues. Add `--label` or `--limit`, or change `--state` as needed. When
 requested in a list, GitHub CLI returns at most 100 comments per issue.
-Fetch a single ordinary issue with the recipe above for comment context.
+The list shows each issue's author but not the association. Before relying
+on a listed issue, fetch it with the recipes above for its association and
+comment context.
 
 ```sh
 gh issue list -R lhellemons/ground-types --state open \
   --search '-label:factory:controller -label:wayfinder:map -label:wayfinder:research -label:wayfinder:prototype -label:wayfinder:grilling -label:wayfinder:task' \
-  --json number,title,body,labels \
-  --jq '[.[] | {number, title, body, labels: [.labels[].name]}]'
+  --json number,title,author,body,labels \
+  --jq '[.[] | {number, title, author: .author.login, body, labels: [.labels[].name]}]'
 ```
 
 GitHub shares issue and pull request numbers. If an ordinary tracker
 reference might be a pull request, check with
 `gh pr view N -R lhellemons/ground-types`, then use the issue fetch above if
 it refers to an ordinary issue.
+
+## Read pull requests
+
+Do not read pull request text with `gh pr view --comments`, which prints no
+associations. Replace `N` with the pull request number. This prints the
+body, the conversation comments, and the reviews, each with its author.
+Comments and reviews also carry their association.
+
+```sh
+gh pr view N -R lhellemons/ground-types \
+  --json number,title,author,body,comments,reviews \
+  --jq '{number, title, author: .author.login, body, comments: [.comments[] | {author: .author.login, authorAssociation, body, url}], reviews: [.reviews[] | {author: .author.login, authorAssociation, state, body, submittedAt}]}'
+```
+
+For the association of the pull request's own author, run the
+`gh api repos/lhellemons/ground-types/issues/N` recipe under
+[Read and list ordinary issues](#read-and-list-ordinary-issues).
+Review comments on lines of the diff are not in `gh pr view`. Read them
+with their associations from the REST API:
+
+```sh
+gh api --paginate repos/lhellemons/ground-types/pulls/N/comments \
+  --jq '.[] | {author: .user.login, authorAssociation: .author_association, path, line, body, url: .html_url}'
+```
 
 ## Write to the ordinary issue tracker
 
@@ -157,6 +193,15 @@ the **Fog** and **Tickets** headings.
   `t3f tracker map M` for the child list and status.
 - Use `t3f tracker ticket N` for a ticket body and `t3f tracker comments N`
   for its comments. If the skill withholds a ticket body, report the block.
+- `t3f tracker comments N` prints each comment's `id` and author but not its
+  association. Before you rely on or report a comment read this way, look up
+  its association by `id`. This read prints no comment bodies.
+
+  ```sh
+  gh api --paginate repos/lhellemons/ground-types/issues/N/comments \
+    --jq '.[] | {id, author: .user.login, authorAssociation: .author_association}'
+  ```
+
 - For authorized child creation, use
   `t3f tracker create --title 'Describe the decision' --parent M --label 'wayfinder:TYPE' --body-file -`
   with a quoted heredoc or prepared file redirected to standard input. Replace
