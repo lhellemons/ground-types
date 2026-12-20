@@ -756,6 +756,14 @@ describe('result as a bare callback', () => {
     >()
   })
 
+  it('takes a nested promise or array as a bare callback where an Error fits the inner type', () => {
+    type Value = { toString(): string }
+    const p = null as unknown as Promise<Promise<Value>>
+    const xs = null as unknown as Value[][]
+    void p.then(result)
+    void xs.flatMap(result)
+  })
+
   it('reads an instantiation expression as the direct call (Breaking)', () => {
     expectTypeOf<ReturnType<typeof result<number>>>().toEqualTypeOf<
       Result<number, never>
