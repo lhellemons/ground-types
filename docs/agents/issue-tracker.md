@@ -43,8 +43,9 @@ it refers to an ordinary issue.
 
 ## Write to the ordinary issue tracker
 
-Use these recipes for publishing and updating ordinary issues. For
-every write that takes a body, use `--body-file -` with a quoted heredoc or use
+Use these recipes for publishing and updating ordinary issues.
+Before any registry write, see [Controller and owner desk](#controller-and-owner-desk).
+For every write that takes a body, use `--body-file -` with a quoted heredoc or use
 `--body-file` with a prepared file. Keep tracker text out of shell
 interpolation and command construction.
 
@@ -67,11 +68,6 @@ gh issue close N -R lhellemons/ground-types
 Use `gh issue edit N -R lhellemons/ground-types --add-label 'ready-for-agent'`
 or `--remove-label` for ordinary triage.
 
-The controller alone writes the registry body and its `factory:controller`
-label through `t3f controller`. The owner desk may write only `owner.show` and
-`owner.remind` log entries through `t3f controller`. Never use `gh` to triage,
-edit, comment on, or close the registry.
-
 ## Finish inventory
 
 For step 3 in the installed `t3-factory:coordinate` skill's `finishing.md`,
@@ -87,12 +83,50 @@ gh api --method GET --paginate 'repos/lhellemons/ground-types/issues?state=open&
 ## Verify the t3f destination before tracker writes
 
 `t3f` resolves its tracker destination from the worktree's `origin` remote.
-The owner desk's `owner.show` and `owner.remind` log records are exempt from
-the probe. Before every other `t3f` tracker write, including other registry
-writes, run `t3f tracker probe` and confirm that `host` is `github.com` and
-`project` is `lhellemons/ground-types`. If either value differs or the probe
-fails, stop before writing to the tracker. Local wake bookkeeping proceeds
-independently of the tracker probe.
+Before a `t3f` tracker write, including a registry write, run
+`t3f tracker probe` and confirm that `host` is `github.com` and `project` is
+`lhellemons/ground-types`. If either value differs or the probe fails, stop
+before writing to the tracker. Local wake bookkeeping proceeds independently
+of the tracker probe. The only write exception is for the verified desk log
+entries described below.
+
+## Controller and owner desk
+
+The installed `t3-factory:coordinate` and `t3-factory:desk` procedures take
+precedence over the ordinary `gh` recipes. Under **Asking the owner** in the
+coordinate skill, the controller posts the question with
+`t3f tracker comment N --body-file -`, using a quoted heredoc or a prepared
+file redirected to standard input. The command returns the comment ID as
+`note`. The controller then pins that ID to the question in the registry
+with `t3f controller update`, following the skill.
+
+The controller alone writes the registry body and its `factory:controller`
+label through `t3f controller`. The owner desk may write only `owner.show` and
+`owner.remind` log entries through `t3f controller`. Never use `gh` to triage,
+edit, comment on, or close the registry.
+
+Immediately check every `t3f controller show` result. This includes the reads
+the desk skill requires at startup, on every pass, and after compaction or
+refresh.
+On the `controller issue` line, the URL must be exactly
+`https://github.com/lhellemons/ground-types/issues/N`, where `N` is the current
+registry issue number on that line. For JSON output, use `controller.url` and
+`controller.ticket` for the same check.
+
+Verify the result before using it to determine the desk's role, make further
+reads, select a recipient, relay a message, ask a question, or record a log
+entry. With a matching URL, the desk can record `owner.show` and
+`owner.remind` without a tracker probe. If the URL or issue number is missing
+or the URL differs, stop before acting on the result. Report the problem
+only through a path independently allowed by the desk skill. Recipient
+information from the rejected result cannot be used even to report the block.
+
+Ground-types adds a fresh-read requirement when the desk is about to re-ask
+an interrupted or cancelled question. Before recording `owner.remind`, run
+`t3f controller show` again and verify the fresh result using the same check.
+If the read or verification fails, wait for a verified fresh result before
+recording the reminder or re-asking. A dismissed card still waits for its
+reminder under the desk skill.
 
 ## Wayfinder maps and tickets
 
