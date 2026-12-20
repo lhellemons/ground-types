@@ -11,7 +11,8 @@ for all Wayfinder maps and tickets. See [Issue tracker](docs/agents/issue-tracke
 The installed `t3-factory:coordinate` and `t3-factory:desk` procedures take
 precedence over ordinary `gh` recipes for controller and owner desk work.
 Owner desks must [verify the registry URL](docs/agents/issue-tracker.md#controller-and-owner-desk)
-before using the registry for questions or recording desk log entries.
+immediately on every `t3f controller show` result, before acting on anything
+from it.
 
 ### Direction and tracker context
 
