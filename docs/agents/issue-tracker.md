@@ -33,19 +33,21 @@ gh api repos/lhellemons/ground-types/issues/N \
   --jq '{number, isPullRequest: has("pull_request"), url: .html_url, author: .user.login, authorAssociation: .author_association}'
 ```
 
-Use the printed type and association only when `url` is exactly
-`https://github.com/lhellemons/ground-types/issues/N` or
-`https://github.com/lhellemons/ground-types/pull/N`, with the `N` you asked
-for. If the lookup fails or `url` differs, treat both the type and the
-association as unverified. A transferred issue redirects to another one, so
-report a differing `url` as a redirect.
+Use the printed type and association only when `url` matches the type, for
+the `N` you asked for (the number of the item whose text you read): exactly
+`https://github.com/lhellemons/ground-types/issues/N` when `isPullRequest` is
+false, and exactly `https://github.com/lhellemons/ground-types/pull/N` when it
+is true. If the lookup fails or any of these checks disagree, treat both the
+type and the association as unverified. A transferred issue redirects to
+another one, so report a `url` for a different item as a redirect.
 
 The list excludes Wayfinder and controller registry labels and defaults to
 30 issues. Add `--label` or `--limit`, or change `--state` as needed. When
 requested in a list, GitHub CLI returns at most 100 comments per issue.
 The list shows each issue's author but not the association. For each listed
 issue whose title or body you read, run the REST lookup above for its
-association, even if you then set the issue aside. Run the issue recipe
+association before you rely on that title or body, even if you then set the
+issue aside. Run the issue recipe
 above as well when you need its comments.
 
 ```sh
@@ -57,9 +59,8 @@ gh issue list -R lhellemons/ground-types --state open \
 
 GitHub shares issue and pull request numbers. If an ordinary tracker
 reference might be a pull request, run the REST lookup above first.
-`isPullRequest` tells you which it is. Then use the pull request recipe
-below or the issue recipe above. If the lookup fails or its `url` does not
-match, treat both the type and the association as unverified.
+Once the lookup passes the `url` check above, `isPullRequest` tells you which
+it is. Then use the pull request recipe below or the issue recipe above.
 
 ## Read pull requests
 
