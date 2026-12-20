@@ -472,9 +472,11 @@ direct-call inference above (#151).
 `result<V, E extends Error = ErrorArmOf<V>>(value: V | NoInfer<E>)` (see the end
 of this update), replaces the overload pair and
 keeps both the direct-call inference and a bare callback's value type and check (`[1, 2].map(result)` is
-`Result<number, never>[]`). The regressions are listed under
-**Breaking** in the CHANGELOG, each with its migration; the owner accepted them
-all:
+`Result<number, never>[]`). The regressions below are measured against that
+overload pair, which was never released, and the owner accepted them all, each
+with its migration. The CHANGELOG, which compares with 0.4.0, lists them under
+**Breaking**, except the nested-promise and `flatMap` limits: 0.4.0 already had
+those:
 
 - one explicit type argument on a value that fits neither it nor its default
   error arm no longer compiles (`result<number>(x)` with `x: number | Error`;
@@ -487,10 +489,10 @@ all:
 - an instantiation expression follows the direct call:
   `ReturnType<typeof result<number>>` is `Result<number, never>` (name the
   error type: `typeof result<number, Error>`);
-- a bare `result` no longer takes a nested promise or promise-like
+- a bare `result` takes no nested promise or promise-like
   (`Promise<Promise<number>>`, `Promise<PromiseLike<number>>`,
   `Promise<number | Promise<number>>`; `Promise.resolve(p).then(result)`
-  does);
+  does), as on 0.4.0 (TS2345); the overload pair had lifted this limit;
 - a long chain of `result`, `then` or `map`,
   with inferred type arguments over a generic input can fail to type-check
   (TS2590), exported or not, after tens of seconds: six steps over a union of
@@ -499,8 +501,9 @@ all:
 - an explicit first type argument holding an `Error` member now leaves it out
   of the value arm: `result<number | Invalid, Error>(x)` is
   `Result<number, Error>`;
-- a bare `flatMap(result)` on array-valued input no longer compiles (name the
-  element type: `.flatMap<number | Error>(result)`);
+- a bare `flatMap(result)` on array-valued input does not compile, as on 0.4.0
+  (TS2345); the overload pair had lifted this limit (name the element type:
+  `.flatMap<number | Error>(result)`);
 - in generic code, a bare `result` chained after another generic
   Result-producing step no longer compiles
   (`p.then(result).then(result)`, and `p.then((x) => result(x)).then(result)`;
@@ -522,8 +525,14 @@ all:
   assign `result<unknown>` or `Result.from<unknown>`). The same refusal reaches
   a value that is or may be `null`, `undefined` or `void`, without any type
   parameter (`(x: undefined) => Result<unknown, Error> = result`,
-  `[1, undefined].map<Result<unknown, Error>>(result)`); name the type
-  argument, or name the nullish type in the return.
+  `[1, undefined].map<Result<unknown, Error>>(result)`); name the nullish type
+  in the return (`Result<undefined, Error>`,
+  `Result<number | undefined, Error>`, or the matching boxed type for
+  `Result.from`). Naming `unknown` also compiles, but keeps a declared type
+  that cannot represent the nullish value (`.unbox()` under
+  `Result.from<unknown>` loses it too). Adding `| undefined` to an unboxed
+  return type covers `undefined` only; `null` and `void` need `| null` and
+  `| void`.
 - in generic code over an `E extends Error`, a bare `result`, or what `result`
   or `Result.from(x).unbox()` returns (or a bare `Result.from` as a `map`,
   `then`, `Array.from` or `Promise.all` callback), does not fit a declared
@@ -550,7 +559,8 @@ all:
 The owner accepted as documented breaks, each with its migration: the
 one-type-argument form (instantiation expressions follow it), the contradictory
 pair, the generic seeded variable, the chained `then`, the broad-return helper,
-the nested promise, the shape-dependent chain limit, the long bare-chain limit
+the nested promise (a limit against the overload pair only), the
+shape-dependent chain limit, the long bare-chain limit
 and the generic error arm named by a declared type.
 
 The shipped signature names two public types, exported from the result entry

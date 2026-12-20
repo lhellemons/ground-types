@@ -732,7 +732,7 @@ describe('result as a bare callback', () => {
     void [bare, wrapped]
   })
 
-  it('does not take a nested promise as a bare then callback (Breaking)', () => {
+  it('does not take a nested promise as a bare then callback (a limit 0.4.0 had)', () => {
     const p = null as unknown as Promise<Promise<number>>
     // @ts-expect-error - resolve it first: Promise.resolve(p).then(result)
     void p.then(result)
@@ -741,7 +741,7 @@ describe('result as a bare callback', () => {
     >()
   })
 
-  it('does not take a nested promise-like or a union holding a promise as a bare then callback (Breaking)', () => {
+  it('does not take a nested promise-like or a union holding a promise as a bare then callback (a limit 0.4.0 had)', () => {
     const like = null as unknown as Promise<PromiseLike<number>>
     const either = null as unknown as Promise<number | Promise<number>>
     // @ts-expect-error - resolve it first: Promise.resolve(like).then(result)
@@ -765,7 +765,7 @@ describe('result as a bare callback', () => {
     >()
   })
 
-  it('refuses a bare flatMap callback on array-valued input (Breaking)', () => {
+  it('refuses a bare flatMap callback on array-valued input (a limit 0.4.0 had)', () => {
     const nested = [[1, 2], [3]]
     // @ts-expect-error - name the element type: flatMap<number | Error>(result)
     void nested.flatMap(result)
@@ -911,6 +911,14 @@ describe('result as a bare callback', () => {
     const nullNamed: (x: null) => Result<null, Error> = result
     const voidNamed: (x: void) => Result<void, Error> = result
     const orUndefined: (x: undefined) => Wide | undefined = result
+    // `| undefined` covers an undefined input only.
+    // @ts-expect-error - add | null
+    const nullOr: (x: null) => Wide | undefined = result
+    // @ts-expect-error - add | void
+    const voidOr: (x: void) => Wide | undefined = result
+    const orNull: (x: null) => Wide | null = result
+    const orVoid: (x: void) => Wide | void = result
+    void [nullOr, voidOr, orNull, orVoid]
     void [contract, nul, voided, returned]
     void [named, returnedNamed, nullish, nullNamed, voidNamed, orUndefined]
     void [undefined].map<Result<undefined, Error>>(result)

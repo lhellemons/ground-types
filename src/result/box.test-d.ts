@@ -490,7 +490,10 @@ describe('Result.from as a bare callback', () => {
     const inferred = <T>(x: In<T>): Out<T> =>
       // @ts-expect-error - declare the flat Result<T, Error>
       Result.from(x).unbox()
-    void [named, inferred]
+    const excluded = <T>(x: In<T>) =>
+      // @ts-expect-error - naming the Exclude does not help
+      Result.from<Exclude<In<T>, Error>, Error>(x)
+    void [named, inferred, excluded]
   })
 
   it('does not fit Result.from of a nullish value into a broad declared return type (Breaking)', () => {

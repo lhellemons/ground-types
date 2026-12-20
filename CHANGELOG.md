@@ -225,12 +225,20 @@ later is required.
   `Promise.resolve(undefined).then<Result<unknown, Error>>(result)` compiled on
   0.4.0 and are refused (TS2322 or TS2345), as are the `Result.from` forms
   under the boxed return type; so are `return result(x)` and
-  `return Result.from(x).unbox()` in a helper so declared. Name the type
-  argument (`result<unknown>`, `Result.from<unknown>`), or name the nullish
-  type in the return: `(x: undefined) => Result<undefined, Error> = result`,
-  `[1, undefined].map<Result<number | undefined, Error>>(result)`. For the
-  unboxed `result` contracts and callbacks, adding `| undefined` to the return
-  type also works.
+  `return Result.from(x).unbox()` in a helper so declared. Name the nullish
+  type in the return:
+  `(x: undefined) => Result<undefined, Error> = result`,
+  `[1, undefined].map<Result<number | undefined, Error>>(result)`, and for
+  `Result.from` the matching boxed type,
+  `ReturnType<typeof Result.from<number | undefined>>`. Naming `unknown`
+  instead (`result<unknown>`, `Result.from<unknown>`) also compiles, but keeps
+  a declared type that cannot represent the nullish value: after
+  `const f: (x: undefined) => Result<unknown> = result<unknown>` and
+  `const r = f(undefined)`, `if (!isFailure(r)) r.toString()` type-checks and
+  throws. `.unbox()` under `Result.from<unknown>` loses `undefined` the same
+  way. For the unboxed `result` contracts and callbacks, adding `| undefined`
+  to the return type works for `undefined` inputs only; a `null` or `void`
+  input needs `| null` or `| void`.
 - **Breaking:** in generic code, a bare `result` or `Result.from` no longer
   maps a union of array types: `<T, U>(xs: T[] | U[]) => xs.map(result)` is
   refused. Wrap it, `xs.map((x) => result(x))`, or name the type argument,
@@ -267,15 +275,16 @@ later is required.
   `<T, U, V, W>(p: Promise<T | U | V | W>) => p.then(result).then((x) => result(x)).then((x) => result(x)).then((x) => result(x)).then((x) => result(x)).then((x) => result(x))`
   is refused. Name the type argument on every step:
   `p.then(result<unknown>).then((x) => result<unknown>(x))`, and so on.
-- **Breaking:** a bare `result` no longer takes a nested promise or
-  promise-like: with `p` a `Promise<Promise<number>>`,
-  `Promise<PromiseLike<number>>` or `Promise<number | Promise<number>>`,
-  `p.then(result)` is refused. Resolve it first:
-  `Promise.resolve(p).then(result)`.
-- **Breaking:** a bare `result` passed to `flatMap` on array-valued input no
-  longer compiles: `[[1, 2], [3]].flatMap(result)` is refused, because
-  `flatMap` infers `number` and the callback may return `Failure<number[],
-Error>`. Name the element type: `.flatMap<number | Error>(result)`.
+- A bare `result` takes no nested promise or promise-like, as in 0.4.0: with
+  `p` a `Promise<Promise<number>>`, `Promise<PromiseLike<number>>` or
+  `Promise<number | Promise<number>>`, `p.then(result)` is refused (TS2345).
+  The unreleased overload signatures accepted it; this release keeps the 0.4.0
+  limit. Resolve it first: `Promise.resolve(p).then(result)`.
+- A bare `result` passed to `flatMap` on array-valued input does not compile,
+  as in 0.4.0: `[[1, 2], [3]].flatMap(result)` is refused (TS2345), because
+  `flatMap` infers `number` and the callback may return
+  `Failure<number[], Error>`. The unreleased overload signatures accepted it.
+  Name the element type: `.flatMap<number | Error>(result)`.
 - **Breaking:** generic code over an `E extends Error` can no longer give a
   bare `result`, or what `result` or `Result.from(x).unbox()` returns, a
   declared type that names `E` as the error arm. 0.4.0 compiled it; it is now
