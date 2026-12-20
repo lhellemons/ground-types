@@ -21,7 +21,7 @@ comments for context.
 ```sh
 gh issue view N -R lhellemons/ground-types \
   --json number,title,body,labels,comments \
-  --jq '{number, title, body, labels: [.labels[].name], comments: [.comments[] | {body, url}]}'
+  --jq '{number, title, body, labels: [.labels[].name], comments: [.comments[] | {author: .author.login, authorAssociation, body, url}]}'
 ```
 
 The list excludes Wayfinder and controller registry labels and defaults to
@@ -105,9 +105,9 @@ label through `t3f controller`. The owner desk may write only `owner.show` and
 `owner.remind` log entries through `t3f controller`. Never use `gh` to triage,
 edit, comment on, or close the registry.
 
-Immediately check every `t3f controller show` result. This includes the reads
-the desk skill requires at startup, on every pass, and after compaction or
-refresh.
+The owner desk must immediately check every `t3f controller show` result.
+This includes the reads the desk skill requires at startup, on every pass,
+and after compaction or refresh.
 On the `controller issue` line, the URL must be exactly
 `https://github.com/lhellemons/ground-types/issues/N`, where `N` is the current
 registry issue number on that line. For JSON output, use `controller.url` and
@@ -117,16 +117,20 @@ Verify the result before using it to determine the desk's role, make further
 reads, select a recipient, relay a message, ask a question, or record a log
 entry. With a matching URL, the desk can record `owner.show` and
 `owner.remind` without a tracker probe. If the URL or issue number is missing
-or the URL differs, stop before acting on the result. Report the problem
-only through a path independently allowed by the desk skill. Recipient
-information from the rejected result cannot be used even to report the block.
+or the URL differs, the desk must stop before acting on the result. Report
+the problem only through a path independently allowed by the desk skill.
+Recipient information from the rejected result cannot be used even to
+report the block.
 
 Ground-types adds a fresh-read requirement when the desk is about to re-ask
 an interrupted or cancelled question. Before recording `owner.remind`, run
-`t3f controller show` again and verify the fresh result using the same check.
-If the read or verification fails, wait for a verified fresh result before
-recording the reminder or re-asking. A dismissed card still waits for its
-reminder under the desk skill.
+`t3f controller show` again and verify the registry URL as above. The same
+fresh result must still name this thread as the owner desk and list the
+question with the same ticket number and `asked` timestamp. Until a fresh
+read passes all these checks, neither record the reminder nor re-ask.
+
+Dismissal alone does not trigger an immediate retry. On succession, follow
+the installed desk skill and ask every open question again.
 
 ## Wayfinder maps and tickets
 
