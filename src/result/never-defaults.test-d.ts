@@ -724,6 +724,21 @@ describe('result as a bare callback', () => {
     >()
   })
 
+  it('does not take a nested promise-like or a union holding a promise as a bare then callback (Breaking)', () => {
+    const like = null as unknown as Promise<PromiseLike<number>>
+    const either = null as unknown as Promise<number | Promise<number>>
+    // @ts-expect-error - resolve it first: Promise.resolve(like).then(result)
+    void like.then(result)
+    // @ts-expect-error - resolve it first: Promise.resolve(either).then(result)
+    void either.then(result)
+    expectTypeOf(Promise.resolve(like).then(result)).toEqualTypeOf<
+      Promise<Result<number, never>>
+    >()
+    expectTypeOf(Promise.resolve(either).then(result)).toEqualTypeOf<
+      Promise<Result<number, never>>
+    >()
+  })
+
   it('reads an instantiation expression as the direct call (Breaking)', () => {
     expectTypeOf<ReturnType<typeof result<number>>>().toEqualTypeOf<
       Result<number, never>

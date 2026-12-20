@@ -227,9 +227,19 @@ later is required.
   return type (`Promise<Result<Exclude<T, Error>, Error>>`) helps a plain type
   parameter for a few steps, but widens the error arm, can fail for a union
   input, and long nested calls still fail (TS2590).
-- **Breaking:** a bare `result` no longer takes a nested promise:
-  with `p: Promise<Promise<number>>`, `p.then(result)` is refused. Resolve it
-  first: `Promise.resolve(p).then(result)`.
+- **Breaking:** a long chain of bare `result` over a generic input can fail to
+  type-check (TS2590), even unexported and with declaration emit off, and the
+  checker can spend tens of seconds before saying so. It happens sooner the
+  wider the input: at six steps over a union of four type parameters, seven
+  over a plain one.
+  `<T, U, V, W>(p: Promise<T | U | V | W>) => p.then(result).then((x) => result(x)).then((x) => result(x)).then((x) => result(x)).then((x) => result(x)).then((x) => result(x))`
+  is refused. Name the type argument on every step:
+  `p.then(result<unknown>).then((x) => result<unknown>(x))`, and so on.
+- **Breaking:** a bare `result` no longer takes a nested promise or
+  promise-like: with `p` a `Promise<Promise<number>>`,
+  `Promise<PromiseLike<number>>` or `Promise<number | Promise<number>>`,
+  `p.then(result)` is refused. Resolve it first:
+  `Promise.resolve(p).then(result)`.
 - **Breaking:** a bare `result` passed to `flatMap` on array-valued input no
   longer compiles: `[[1, 2], [3]].flatMap(result)` is refused, because
   `flatMap` infers `number` and the callback may return `Failure<number[],

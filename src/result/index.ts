@@ -86,7 +86,8 @@ export type Result<T, E extends Error = Error> = Success<T, E> | Failure<T, E>
  * The error arm {@link result} and the Result Box's `from` infer from a
  * value's type `V`: each `Error` member of `V` as itself, nothing for a
  * member that provably holds no `Error` (a primitive, branded or not, `null`
- * or `undefined`), and `Error` for every other member. It is the default of
+ * or `undefined`), and `Error` for every other member; for `any` it is `any`.
+ * It is the default of
  * their `E`, which {@link ErrorArmFor} turns into the error arm of the
  * returned {@link Result}.
  */
@@ -112,11 +113,13 @@ export type ErrorArmFor<E extends Error> = [E][E extends unknown ? 0 : never]
  * form the error arm, and the rest the value arm. A member that may hide
  * an `Error` (an object type, `unknown`) keeps a plain `Error` in the
  * error arm; only a primitive, `null` or `undefined` contributes none.
- * With explicit type arguments, `result<T, E>` names both arms.
+ * With two explicit type arguments, `result<T, E>` takes a `T | E`: the value
+ * arm is `T` without its `Error` members, and the error arm is `E`.
  * Passed bare as a callback to `map` on a single array type or `then` on
- * a single promise type, of a concrete type that is not itself a Promise
- * (`values.map(result)`), it infers and checks like a direct call; the
- * exceptions are listed in docs/adr/0001-unboxed-maybe-and-result.md.
+ * a single promise type, of a concrete type that is no promise or
+ * promise-like and no union holding one (`values.map(result)`), it infers and checks
+ * like a direct call; the exceptions are listed in
+ * docs/adr/0001-unboxed-maybe-and-result.md.
  */
 export function result<V, E extends Error = ErrorArmOf<V>>(
   value: V | NoInfer<E>,

@@ -56,8 +56,9 @@ class ResultBox<R> {
    * the same signature. Without type arguments the value's type splits
    * into the arms: `Error` members go to the error arm, the rest to the
    * value arm, and any member that may hide an Error keeps a plain `Error`
-   * in the error arm. With explicit type arguments `from<T, E>` names both
-   * arms. For a `Result` already in hand — a factory's output, say — use
+   * in the error arm. With two explicit type arguments `from<T, E>` takes a
+   * `T | E`: the value arm is `T` without its `Error` members, and the error
+   * arm is `E`. For a `Result` already in hand — a factory's output, say — use
    * {@link box}: handed a whole object-valued `Result`, `from` lands its
    * `Success` half in the value arm and the result comes back nested.
    * Passed bare as a callback to `map` on a single array type or `then` on

@@ -497,6 +497,14 @@ describe('Result.from as a bare callback', () => {
     >()
   })
 
+  it('takes a nested promise-like as a bare then callback, holding it', () => {
+    const p = null as unknown as Promise<PromiseLike<number>>
+    // eslint-disable-next-line @typescript-eslint/unbound-method -- under test
+    expectTypeOf(p.then(Result.from)).toEqualTypeOf<
+      Promise<ReturnType<typeof Result.from<PromiseLike<number>, Error>>>
+    >()
+  })
+
   it('reads an instantiation expression as the direct call (Breaking)', () => {
     type Boxed = ReturnType<typeof Result.from<number>>
     expectTypeOf<Boxed>().toEqualTypeOf<

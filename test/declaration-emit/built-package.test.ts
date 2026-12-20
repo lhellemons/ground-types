@@ -201,7 +201,13 @@ import type { Result } from '@lhellemons/ground-types/result'
       })
 
       it('reaches two steps further when the first step names its type argument', () => {
-        expect(emit(shape, named(namedLast)).diagnostics).toEqual([])
+        const emitted = emit(shape, named(namedLast))
+        expect(emitted.diagnostics).toEqual([])
+        const declarations = emitted.declarations[`${shape}.d.ts`] ?? ''
+        expect(declarations).toContain(`const ${shape}:`)
+        expect(
+          compile({ [`${shape}.d.ts`]: declarations }, false).diagnostics,
+        ).toEqual([])
         expect(emit(shape, named(namedLast + 1)).diagnostics).toEqual([
           expect.stringContaining(`${shape}.ts TS7056`),
         ])
@@ -255,6 +261,34 @@ import type { Result } from '@lhellemons/ground-types/result'
         expect(
           compile({ [`${name}.d.ts`]: declarations }, false).diagnostics,
         ).toEqual([])
+      })
+    })
+
+    describe('type checking a bare chain over a wide union, emit off', () => {
+      /* Three steps over 48 type parameters reach TS2590 in seconds. The
+         four-parameter chain of six steps reaches it too, but only after tens
+         of seconds, too long for one synchronous compile under Vitest. */
+      const names = Array.from({ length: 48 }, (_, i) => `T${String(i)}`)
+      const chain = (first: string, step: string) => `${header}
+function check<${names.join()}>(p: Promise<${names.join('|')}>) {
+  return p.then(${first}).then((x) => ${step}(x)).then((x) => ${step}(x))
+}
+void check
+export {}
+`
+
+      it('cannot check the unnamed chain (known limit)', () => {
+        const { diagnostics } = compile(
+          { 'union.ts': chain('result', 'result') },
+          false,
+        )
+        expect(diagnostics.length).toBeGreaterThan(0)
+        for (const d of diagnostics) expect(d).toContain('union.ts TS2590')
+      })
+
+      it('checks once every step names its type argument', () => {
+        const text = chain('result<unknown>', 'result<unknown>')
+        expect(compile({ 'union.ts': text }, false).diagnostics).toEqual([])
       })
     })
 

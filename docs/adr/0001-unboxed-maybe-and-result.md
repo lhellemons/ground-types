@@ -485,8 +485,14 @@ keeps both the direct-call inference and a bare callback's value type and check 
 - an instantiation expression follows the direct call:
   `ReturnType<typeof result<number>>` is `Result<number, never>` (name the
   error type: `typeof result<number, Error>`);
-- a bare `result` no longer takes a nested promise
-  (`Promise.resolve(p).then(result)` does);
+- a bare `result` no longer takes a nested promise or promise-like
+  (`Promise<Promise<number>>`, `Promise<PromiseLike<number>>`,
+  `Promise<number | Promise<number>>`; `Promise.resolve(p).then(result)`
+  does);
+- a long chain of bare `result` over a generic input can fail to type-check
+  (TS2590), exported or not, after tens of seconds: six steps over a union of
+  four type parameters, seven over a plain one (name the type argument on every
+  step);
 - an explicit first type argument holding an `Error` member now leaves it out
   of the value arm: `result<number | Invalid, Error>(x)` is
   `Result<number, Error>`;
