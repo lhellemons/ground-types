@@ -201,11 +201,17 @@ later is required.
   `Promise.all(xs.map(result))` and the `Result.from` forms with the matching
   declared return. Name the type argument (`xs.map(result<unknown>)`,
   `Result.from<unknown>`), or drop the return annotation and let the helper's
-  return type be inferred.
+  return type be inferred. A generic callable type with that return no longer
+  accepts the bare factory either:
+  `const lift: <T>(x: T) => Result<unknown, Error> = result` is refused, and so
+  is the `Result.from` form. Assign the named one, `result<unknown>` or
+  `Result.from<unknown>`.
 - **Breaking:** in generic code, a bare `result` or `Result.from` no longer
   maps a union of array types: `<T, U>(xs: T[] | U[]) => xs.map(result)` is
   refused. Wrap it, `xs.map((x) => result(x))`, or name the type argument,
-  `xs.map(result<T | U>)`.
+  `xs.map(result<T | U>)`. The same holds for `then` on a union of promise
+  types: `<T, U>(p: Promise<T> | Promise<U>) => p.then(result)` is refused;
+  use `p.then(result<T | U>)`.
 - **Breaking:** in generic code, a bare `result` chained after another generic
   Result-producing step no longer compiles:
   `<T>(p: Promise<T>) => p.then(result).then(result)` is refused, and so is
@@ -227,11 +233,12 @@ later is required.
   return type (`Promise<Result<Exclude<T, Error>, Error>>`) helps a plain type
   parameter for a few steps, but widens the error arm, can fail for a union
   input, and long nested calls still fail (TS2590).
-- **Breaking:** a long chain of bare `result` over a generic input can fail to
-  type-check (TS2590), even unexported and with declaration emit off, and the
-  checker can spend tens of seconds before saying so. It happens sooner the
-  wider the input: at six steps over a union of four type parameters, seven
-  over a plain one.
+- **Breaking:** a long chain of `result` over a generic input, `then` or `map`,
+  whose type arguments are inferred can fail to type-check (TS2590), even
+  unexported and with declaration emit off, and the checker can spend tens of
+  seconds before saying so. It happens sooner the wider the input: at six steps
+  over a union of four type parameters (six `.map(result)` over
+  `(T | U | V | W)[]` alike), seven `.then` steps over a plain one.
   `<T, U, V, W>(p: Promise<T | U | V | W>) => p.then(result).then((x) => result(x)).then((x) => result(x)).then((x) => result(x)).then((x) => result(x)).then((x) => result(x))`
   is refused. Name the type argument on every step:
   `p.then(result<unknown>).then((x) => result<unknown>(x))`, and so on.

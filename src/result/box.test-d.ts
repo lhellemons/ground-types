@@ -471,6 +471,27 @@ describe('Result.from as a bare callback', () => {
     void [bare, wrapped, named]
   })
 
+  it('does not fit a generic contract with a broad return (Breaking)', () => {
+    type Wide = ReturnType<typeof Result.from<unknown>>
+    // @ts-expect-error - assign Result.from<unknown>
+    // eslint-disable-next-line @typescript-eslint/unbound-method -- under test
+    const bare: <T>(x: T) => Wide = Result.from
+    // eslint-disable-next-line @typescript-eslint/unbound-method -- under test
+    const named: <T>(x: T) => Wide = Result.from<unknown>
+    void [bare, named]
+  })
+
+  it('does not take a union of promise types as a bare then callback (Breaking)', () => {
+    const bare = <T, U>(p: Promise<T> | Promise<U>) =>
+      // @ts-expect-error - name the type argument: p.then(Result.from<T | U>)
+      // eslint-disable-next-line @typescript-eslint/unbound-method -- under test
+      p.then(Result.from)
+    const named = <T, U>(p: Promise<T> | Promise<U>) =>
+      // eslint-disable-next-line @typescript-eslint/unbound-method -- under test
+      p.then(Result.from<T | U>)
+    void [bare, named]
+  })
+
   it('does not fit Array.from or Promise.all into a broad declared return type (known limit)', () => {
     type Wide = ReturnType<typeof Result.from<unknown>>
     // @ts-expect-error - name the type argument: Result.from<unknown>

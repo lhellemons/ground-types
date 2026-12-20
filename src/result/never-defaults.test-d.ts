@@ -683,6 +683,23 @@ describe('result as a bare callback', () => {
     void [bare, wrapped, named]
   })
 
+  it('does not fit a generic contract with a broad return (Breaking)', () => {
+    // Accepted by the owner with the broad-return break (#204).
+    // @ts-expect-error - assign result<unknown>
+    const bare: <T>(x: T) => Result<unknown, Error> = result
+    const named: <T>(x: T) => Result<unknown, Error> = result<unknown>
+    void [bare, named]
+  })
+
+  it('does not take a union of promise types as a bare then callback (Breaking)', () => {
+    // Accepted by the owner with the union-of-arrays break (#204).
+    const bare = <T, U>(p: Promise<T> | Promise<U>) =>
+      // @ts-expect-error - name the type argument: p.then(result<T | U>)
+      p.then(result)
+    const named = <T, U>(p: Promise<T> | Promise<U>) => p.then(result<T | U>)
+    void [bare, named]
+  })
+
   it('does not fit Array.from or Promise.all into a broad declared return type (known limit)', () => {
     const from = <T>(xs: T[]): Result<unknown, Error>[] =>
       // @ts-expect-error - name the type argument: result<unknown>

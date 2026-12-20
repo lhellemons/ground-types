@@ -489,10 +489,11 @@ keeps both the direct-call inference and a bare callback's value type and check 
   (`Promise<Promise<number>>`, `Promise<PromiseLike<number>>`,
   `Promise<number | Promise<number>>`; `Promise.resolve(p).then(result)`
   does);
-- a long chain of bare `result` over a generic input can fail to type-check
+- **pending the owner's answer:** a long chain of `result`, `then` or `map`,
+  with inferred type arguments over a generic input can fail to type-check
   (TS2590), exported or not, after tens of seconds: six steps over a union of
-  four type parameters, seven over a plain one (name the type argument on every
-  step);
+  four type parameters, seven `.then` steps over a plain one (name the type
+  argument on every step);
 - an explicit first type argument holding an `Error` member now leaves it out
   of the value arm: `result<number | Invalid, Error>(x)` is
   `Result<number, Error>`;
@@ -511,11 +512,14 @@ keeps both the direct-call inference and a bare callback's value type and check 
   `p.then`, `Array.from(xs, result)` and `Promise.all(xs.map(result))` alike)
   fails too; name the type argument (`xs.map(result<unknown>)`,
   `Result.from<unknown>`), or drop the return annotation and let the helper's
-  return type be inferred.
+  return type be inferred; a generic callable type with that return does not
+  accept the bare factory either (`<T>(x: T) => Result<unknown, Error>`;
+  assign `result<unknown>` or `Result.from<unknown>`).
 
 - in generic code, a bare `result` or `Result.from` does not map a union of
   array types (`<T, U>(xs: T[] | U[]) => xs.map(result)`; wrap it, or name the
-  type argument, `xs.map(result<T | U>)`);
+  type argument, `xs.map(result<T | U>)`), nor `then` on a union of promise
+  types (`p.then(result<T | U>)`);
 - exported, unannotated generic code chaining `result` can get no declaration
   file (TS7056), at a length that depends on the shape and the input: four
   `.then` steps or five `.map` or nested steps for a plain type parameter,

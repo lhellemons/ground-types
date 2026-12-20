@@ -269,9 +269,9 @@ import type { Result } from '@lhellemons/ground-types/result'
          four-parameter chain of six steps reaches it too, but only after tens
          of seconds, too long for one synchronous compile under Vitest. */
       const names = Array.from({ length: 48 }, (_, i) => `T${String(i)}`)
-      const chain = (first: string, step: string) => `${header}
+      const chain = (first: string, step: string, steps = 3) => `${header}
 function check<${names.join()}>(p: Promise<${names.join('|')}>) {
-  return p.then(${first}).then((x) => ${step}(x)).then((x) => ${step}(x))
+  return p.then(${first})${`.then((x) => ${step}(x))`.repeat(steps - 1)}
 }
 void check
 export {}
@@ -294,28 +294,42 @@ export {}
           '--lib',
           'es2022,dom',
         ]
-        return new Promise<string>((done) => {
+        return new Promise<{
+          status: unknown
+          stdout: string
+          stderr: string
+        }>((done) => {
           execFile(
             process.execPath,
             [tsc, ...flags, name],
-            { cwd: work },
-            (_error, stdout) => {
-              done(stdout)
+            { cwd: work, timeout: 100_000 },
+            (error, stdout, stderr) => {
+              // A signal or a crash has no exit code of its own.
+              const status = error === null ? 0 : (error.signal ?? error.code)
+              done({ status, stdout, stderr })
             },
           )
         })
       }
+      const clean = { status: 0, stdout: '', stderr: '' }
 
-      it('cannot check the unnamed chain (known limit)', async () => {
-        const out = await check('unnamed.ts', chain('result', 'result'))
-        const codes = out.match(/error TS\d+/g) ?? []
+      it('checks the unnamed chain of two steps', async () => {
+        const text = chain('result', 'result', 2)
+        expect(await check('two.ts', text)).toEqual(clean)
+      })
+
+      it('cannot check the unnamed chain of three (known limit)', async () => {
+        const run = await check('unnamed.ts', chain('result', 'result'))
+        // 2 is tsc's exit status for diagnostics with nothing emitted.
+        expect(run).toMatchObject({ status: 2, stderr: '' })
+        const codes = run.stdout.match(/error TS\d+/g) ?? []
         expect(codes.length).toBeGreaterThan(0)
         for (const code of codes) expect(code).toBe('error TS2590')
       })
 
       it('checks once every step names its type argument', async () => {
         const text = chain('result<unknown>', 'result<unknown>')
-        expect(await check('named.ts', text)).toBe('')
+        expect(await check('named.ts', text)).toEqual(clean)
       })
     })
 
