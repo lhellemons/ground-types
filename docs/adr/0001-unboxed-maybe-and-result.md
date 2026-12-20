@@ -516,6 +516,12 @@ all:
   return type be inferred; a generic callable type with that return does not
   accept the bare factory either (`<T>(x: T) => Result<unknown, Error>`;
   assign `result<unknown>` or `Result.from<unknown>`).
+- in generic code over an `E extends Error`, a bare `result` or `Result.from`,
+  or what it returns, does not fit a declared type that names `E` as the error
+  arm (`<E extends Error>(x: E) => Result<unknown, E> = result`,
+  `return result(x)`, `xs.map(result)`), because the default error arm stays
+  deferred; name both type arguments in a wrapper (`result<never, E>(x)`,
+  `Result.from<never, E>(x)`);
 
 - in generic code, a bare `result` or `Result.from` does not map a union of
   array types (`<T, U>(xs: T[] | U[]) => xs.map(result)`; wrap it, or name the
@@ -534,8 +540,8 @@ all:
 The owner accepted as documented breaks, each with its migration: the
 one-type-argument form (instantiation expressions follow it), the contradictory
 pair, the generic seeded variable, the chained `then`, the broad-return helper,
-the nested promise, the shape-dependent chain limit and the long bare-chain
-limit.
+the nested promise, the shape-dependent chain limit, the long bare-chain limit
+and the generic error arm named by a declared type.
 
 The shipped signature names two public types, exported from the result entry
 point: `ErrorArmOf<V>` as `E`'s default and `ErrorArmFor<E>` (which is

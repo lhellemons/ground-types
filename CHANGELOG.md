@@ -251,6 +251,23 @@ later is required.
   longer compiles: `[[1, 2], [3]].flatMap(result)` is refused, because
   `flatMap` infers `number` and the callback may return `Failure<number[],
 Error>`. Name the element type: `.flatMap<number | Error>(result)`.
+- **Breaking:** generic code over an `E extends Error` can no longer give a
+  bare `result` or `Result.from`, or what it returns, a declared type that names
+  `E` as the error arm. 0.4.0 compiled it; it is now refused (TS2322).
+  `const lift: <E extends Error>(x: E) => Result<unknown, E> = result` is
+  refused, as are the contracts returning `Result<E, E>` or `E`. So are a
+  helper's `return result(x)` or `return Result.from(x).unbox()` declared
+  `Result<unknown, E>`, and `xs.map(result)`, `p.then(result)`,
+  `Array.from(xs, result)`, `Promise.all(xs.map(result))`,
+  `xs.map((x) => result(x))` and `p.then((x) => result(x))` under the matching
+  return type. The bare `Result.from` is refused in the same `map`, `then`,
+  `Array.from` and `Promise.all` positions under a return type naming the boxed
+  form. Name both type arguments in a wrapper, `result<never, E>(x)` or
+  `Result.from<never, E>(x)` (`result<T, E>(x)` where there is also a value
+  arm `T`):
+  `const lift: <E extends Error>(x: E) => Result<unknown, E> = <E extends Error>(x: E) => result<never, E>(x)`.
+  Calls and callbacks over a concrete error type, such as
+  `(x: TypeError) => Result<unknown, TypeError> = result`, are unaffected.
 - **Breaking:** a contradictory explicit pair is accepted, by `result` and by
   `Result.from` alike: `result<number | Error, Invalid>(new Error())` is typed
   `Result<number, Invalid>` although the value is a plain `Error`. Don't name

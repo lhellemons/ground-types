@@ -774,6 +774,97 @@ describe('result as a bare callback', () => {
     >()
   })
 
+  it('does not fit a bare result into a generic contract naming E as the error arm (Breaking)', () => {
+    // Accepted by the owner as a documented break (#204).
+    type Src<E> = E & { readonly source: string }
+    // @ts-expect-error - wrap it: result<never, E>(x)
+    const both: <E extends Error>(x: E) => Result<E, E> = result
+    // @ts-expect-error - wrap it: result<never, E>(x)
+    const wide: <E extends Error>(x: E) => Result<unknown, E> = result
+    // @ts-expect-error - wrap it: result<never, E>(x)
+    const bareError: <E extends Error>(x: E) => E = result
+    // @ts-expect-error - wrap it: result<never, E>(x)
+    const marked: <E extends Error>(x: Src<E>) => Result<unknown, E> = result
+    const bothNamed: <E extends Error>(x: E) => Result<E, E> = <
+      E extends Error,
+    >(
+      x: E,
+    ) => result<never, E>(x)
+    const wideNamed: <E extends Error>(x: E) => Result<unknown, E> = <
+      E extends Error,
+    >(
+      x: E,
+    ) => result<never, E>(x)
+    const bareErrorNamed: <E extends Error>(x: E) => E = <E extends Error>(
+      x: E,
+    ) => result<never, E>(x)
+    const markedNamed: <E extends Error>(x: Src<E>) => Result<unknown, E> = <
+      E extends Error,
+    >(
+      x: Src<E>,
+    ) => result<never, E>(x)
+    const concrete: (x: Invalid) => Result<unknown, Invalid> = result
+    void [both, wide, bareError, marked, concrete]
+    void [bothNamed, wideNamed, bareErrorNamed, markedNamed]
+  })
+
+  it('does not fit a result of a generic E into a declared return naming E (Breaking)', () => {
+    // Accepted by the owner as a documented break (#204).
+    const direct = <E extends Error>(x: E): Result<unknown, E> =>
+      // @ts-expect-error - result<never, E>(x)
+      result(x)
+    const map = <E extends Error>(xs: E[]): Result<unknown, E>[] =>
+      // @ts-expect-error - wrap it: result<never, E>(x)
+      xs.map(result)
+    const then = <E extends Error>(
+      p: Promise<E>,
+    ): Promise<Result<unknown, E>> =>
+      // @ts-expect-error - wrap it: result<never, E>(x)
+      p.then(result)
+    const from = <E extends Error>(xs: E[]): Result<unknown, E>[] =>
+      // @ts-expect-error - wrap it: result<never, E>(x)
+      Array.from(xs, result)
+    const all = <E extends Error>(xs: E[]): Promise<Result<unknown, E>[]> =>
+      // @ts-expect-error - wrap it: result<never, E>(x)
+      // eslint-disable-next-line @typescript-eslint/await-thenable -- under test
+      Promise.all(xs.map(result))
+    const mapArrow = <E extends Error>(xs: E[]): Result<unknown, E>[] =>
+      // @ts-expect-error - result<never, E>(x)
+      xs.map((x) => result(x))
+    const thenArrow = <E extends Error>(
+      p: Promise<E>,
+    ): Promise<Result<unknown, E>> =>
+      // @ts-expect-error - result<never, E>(x)
+      p.then((x) => result(x))
+    void [direct, map, then, from, all, mapArrow, thenArrow]
+  })
+
+  it('fits a generic E into a declared return once both type arguments are named', () => {
+    const direct = <E extends Error>(x: E): Result<unknown, E> =>
+      result<never, E>(x)
+    const map = <E extends Error>(xs: E[]): Result<unknown, E>[] =>
+      xs.map((x) => result<never, E>(x))
+    const then = <E extends Error>(
+      p: Promise<E>,
+    ): Promise<Result<unknown, E>> => p.then((x) => result<never, E>(x))
+    const from = <E extends Error>(xs: E[]): Result<unknown, E>[] =>
+      Array.from(xs, (x) => result<never, E>(x))
+    const all = <E extends Error>(xs: E[]): Promise<Result<unknown, E>[]> =>
+      // eslint-disable-next-line @typescript-eslint/await-thenable -- under test
+      Promise.all(xs.map((x) => result<never, E>(x)))
+    // The same migration for shapes 0.4.0 refused too.
+    const orNumber = <E extends Error>(x: number | E): Result<number, E> =>
+      result<number, E>(x)
+    const orNothing = <E extends Error>(
+      x: undefined | E,
+    ): Result<undefined, E> => result<undefined, E>(x)
+    const phantom = (<T extends string>(x: T) =>
+      result<T, never>(x)) satisfies <T extends string>(
+      x: T,
+    ) => Result<T, never>
+    void [direct, map, then, from, all, orNumber, orNothing, phantom]
+  })
+
   it('keeps the inferred error arm for a generic wrapper annotated with it', () => {
     type Lifted<T> = Result<Exclude<T, Error>, ErrorArmOf<T>>
     const wrapped = <T>(x: T): Lifted<T> => result(x)

@@ -510,6 +510,47 @@ describe('Result.from as a bare callback', () => {
     void [from, all, fromNamed, allNamed]
   })
 
+  it('does not fit a bare Result.from of a generic E into a declared return naming E (Breaking)', () => {
+    // Accepted by the owner as a documented break (#204).
+    type Boxed<E extends Error> = ReturnType<typeof Result.from<unknown, E>>
+    const unboxed = <E extends Error>(x: E): ResultIndex<unknown, E> =>
+      // @ts-expect-error - Result.from<never, E>(x)
+      Result.from(x).unbox()
+    const map = <E extends Error>(xs: E[]): Boxed<E>[] =>
+      // @ts-expect-error - wrap it: Result.from<never, E>(x)
+      // eslint-disable-next-line @typescript-eslint/unbound-method -- under test
+      xs.map(Result.from)
+    const then = <E extends Error>(p: Promise<E>): Promise<Boxed<E>> =>
+      // @ts-expect-error - wrap it: Result.from<never, E>(x)
+      // eslint-disable-next-line @typescript-eslint/unbound-method -- under test
+      p.then(Result.from)
+    const from = <E extends Error>(xs: E[]): Boxed<E>[] =>
+      // @ts-expect-error - wrap it: Result.from<never, E>(x)
+      // eslint-disable-next-line @typescript-eslint/unbound-method -- under test
+      Array.from(xs, Result.from)
+    const all = <E extends Error>(xs: E[]): Promise<Boxed<E>[]> =>
+      // @ts-expect-error - wrap it: Result.from<never, E>(x)
+      // eslint-disable-next-line @typescript-eslint/unbound-method, @typescript-eslint/await-thenable -- under test
+      Promise.all(xs.map(Result.from))
+    void [unboxed, map, then, from, all]
+  })
+
+  it('fits Result.from of a generic E into a declared return once both type arguments are named', () => {
+    type Boxed<E extends Error> = ReturnType<typeof Result.from<unknown, E>>
+    const unboxed = <E extends Error>(x: E): ResultIndex<unknown, E> =>
+      Result.from<never, E>(x).unbox()
+    const map = <E extends Error>(xs: E[]): Boxed<E>[] =>
+      xs.map((x) => Result.from<never, E>(x))
+    const then = <E extends Error>(p: Promise<E>): Promise<Boxed<E>> =>
+      p.then((x) => Result.from<never, E>(x))
+    const from = <E extends Error>(xs: E[]): Boxed<E>[] =>
+      Array.from(xs, (x) => Result.from<never, E>(x))
+    const all = <E extends Error>(xs: E[]): Promise<Boxed<E>[]> =>
+      // eslint-disable-next-line @typescript-eslint/await-thenable -- under test
+      Promise.all(xs.map((x) => Result.from<never, E>(x)))
+    void [unboxed, map, then, from, all]
+  })
+
   it('takes a nested promise as a bare then callback, holding the inner promise', () => {
     const p = null as unknown as Promise<Promise<number>>
     // eslint-disable-next-line @typescript-eslint/unbound-method -- under test
