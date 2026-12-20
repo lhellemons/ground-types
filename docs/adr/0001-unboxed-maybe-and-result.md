@@ -474,7 +474,7 @@ of this update), replaces the overload pair and
 keeps both the direct-call inference and a bare callback's value type and check (`[1, 2].map(result)` is
 `Result<number, never>[]`). The regressions are listed under
 **Breaking** in the CHANGELOG, each with its migration; the owner accepted them
-except the one marked pending:
+all:
 
 - one explicit type argument on a value that fits neither it nor its default
   error arm no longer compiles (`result<number>(x)` with `x: number | Error`;
@@ -490,7 +490,7 @@ except the one marked pending:
   (`Promise<Promise<number>>`, `Promise<PromiseLike<number>>`,
   `Promise<number | Promise<number>>`; `Promise.resolve(p).then(result)`
   does);
-- **pending the owner's answer:** a long chain of `result`, `then` or `map`,
+- a long chain of `result`, `then` or `map`,
   with inferred type arguments over a generic input can fail to type-check
   (TS2590), exported or not, after tens of seconds: six steps over a union of
   four type parameters, seven `.then` steps over a plain one (name the type
@@ -534,7 +534,8 @@ except the one marked pending:
 The owner accepted as documented breaks, each with its migration: the
 one-type-argument form (instantiation expressions follow it), the contradictory
 pair, the generic seeded variable, the chained `then`, the broad-return helper,
-the nested promise and the shape-dependent chain limit.
+the nested promise, the shape-dependent chain limit and the long bare-chain
+limit.
 
 The shipped signature names two public types, exported from the result entry
 point: `ErrorArmOf<V>` as `E`'s default and `ErrorArmFor<E>` (which is
