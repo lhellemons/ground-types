@@ -53,6 +53,9 @@ declare const UserFactory: {
 declare const rawUser: BoxUser
 declare const id: ResultIndex<string, Err<1>>
 declare const count: ResultIndex<number, Err<2>>
+declare function getPart(): object
+declare const unknownInput: unknown
+declare const voidInput: void
 
 const full = Result.from<number, Err<1> | Err<2>>(0)
 const queried = Result.from<number, Err<1>>(0)
@@ -98,9 +101,27 @@ describe('ways in', () => {
     Result.success(numberOrError)
     // @ts-expect-error — a plain Error fits object
     Result.success({} as object)
+    // @ts-expect-error — an Error beside undefined may be one
+    Result.success(userError as Err<1> | undefined)
     expectTypeOf(Result.success(rawUser).unbox()).toEqualTypeOf<
       Success<BoxUser, never>
     >()
+  })
+
+  it("success is wired to the Box-worded guard, not result/success's", () => {
+    type Wired = <T extends NotPossiblyAnErrorBox<T>, E extends Error = never>(
+      value: T,
+    ) => ReturnType<typeof Result.success<T, E>>
+    // eslint-disable-next-line @typescript-eslint/unbound-method -- the static's type is compared, never called
+    expectTypeOf(Result.success).toEqualTypeOf<Wired>()
+  })
+
+  it('a contextual type does not reach the phantoms: success and failure restate NoInfer', () => {
+    const seeded: ReturnType<typeof Result.success<number, Err<1>>> =
+      Result.success(0)
+    const failed: ReturnType<typeof Result.failure<Err<1>, number>> =
+      Result.failure(userError)
+    void [seeded, failed]
   })
 
   it("NotPossiblyAnErrorBox's wording is pinned, and it passes what success passes", () => {
@@ -128,11 +149,17 @@ describe('ways in', () => {
     ).toEqualTypeOf<Failure<number, Err<1>>>()
   })
 
-  it('a Failure-only Box has no value type to recover to, whatever T is (known wart)', () => {
+  it('a Failure-only Box cannot recover to a value, whatever T is (known wart)', () => {
     // @ts-expect-error — orElse takes never: the Box holds no Success arm
     Result.failure(userError).orElse(0)
     // @ts-expect-error — naming T does not help: the value type is read from the Success arm
     Result.failure<Err<1>, number>(userError).orElse(0)
+    // @ts-expect-error — fallback cannot produce a value either
+    Result.failure<Err<1>, number>(userError).fallback(() => 0)
+    // A fallback that throws compiles: it produces no value.
+    Result.failure<Err<1>, number>(userError).fallback((err) => {
+      throw err
+    })
     // Recovery goes through mapError, which returns a whole Result.
     expectTypeOf(
       Result.failure<Err<1>, number>(userError)
@@ -206,6 +233,19 @@ describe('box: the way in for a Result in hand (#51)', () => {
     expectTypeOf(Result.box(undefined).unbox()).toEqualTypeOf<
       ResultIndex<undefined, Error>
     >()
+    // void is held as from holds it; an unknown value does not compile
+    // through box, where from holds Result<unknown, Error>.
+    expectTypeOf(Result.box(voidInput).unbox()).toEqualTypeOf<
+      ResultIndex<void, Error>
+    >()
+    expectTypeOf(Result.from(voidInput).unbox()).toEqualTypeOf<
+      ResultIndex<void, Error>
+    >()
+    // @ts-expect-error — no overload takes an unknown value
+    Result.box(unknownInput)
+    expectTypeOf(Result.from(unknownInput).unbox()).toEqualTypeOf<
+      ResultIndex<unknown, Error>
+    >()
   })
 
   it('the poison overload catches a Box handed back in — soft, like the guard statics', () => {
@@ -251,11 +291,54 @@ describe('fan-in: collect and attempt are static ways in, at parity with /result
     ).toEqualTypeOf<ResultIndex<number, Err<1> | Err<2>>>()
   })
 
-  it('collect refuses what result/collect refuses', () => {
+  it('collect with a tuple and a build holds what result/collect returns', () => {
+    const parity = collect([id, count], ([i, n]) => i.length + n)
+    void parity
+    expectTypeOf(
+      Result.collect([id, count], ([i, n]) => i.length + n).unbox(),
+    ).toEqualTypeOf<typeof parity>()
+    expectTypeOf(
+      Result.collect([id, count], ([i, n]) => i.length + n).unbox(),
+    ).toEqualTypeOf<ResultIndex<number, Err<1> | Err<2>>>()
+  })
+
+  it('collect refuses what result/collect refuses, each guard on its own', () => {
     // @ts-expect-error — a Promise part is refused, as by result/collect
     Result.collect({ id, later: Promise.resolve(1) })
-    // @ts-expect-error — a build that returns a Promise is refused
+    // @ts-expect-error — PartsGuard: a thenable part is refused with a build too
+    Result.collect({ id, later: { then() {} } }, () => 1)
+    // @ts-expect-error — NotAPromise: a build that returns a Promise is refused
     Result.collect({ id }, async (p) => p.id)
+    // @ts-expect-error — NotAGenerator: a generator build is refused
+    Result.collect({ id }, function* () {
+      yield 1
+    })
+    // @ts-expect-error — NotOnlyAnError: a build that always returns an Error is refused
+    Result.collect({ id }, () => new RangeError())
+  })
+
+  it('error-shaped parts are refused without a build and compile with one', () => {
+    // @ts-expect-error — CollectGuard: the unboxed parts would fit Error
+    Result.collect({ name: id, message: id })
+    const built = collect({ name: id, message: id }, (p) => p.name)
+    void built
+    expectTypeOf(
+      Result.collect({ name: id, message: id }, (p) => p.name).unbox(),
+    ).toEqualTypeOf<typeof built>()
+    expectTypeOf(
+      Result.collect({ name: id, message: id }, (p) => p.name).unbox(),
+    ).toEqualTypeOf<ResultIndex<string, Err<1>>>()
+  })
+
+  it('a build typed to return a wide type holds a Failure as a value, as result/collect does (inherited limit)', () => {
+    const wide = collect({ count }, (): object => new RangeError())
+    void wide
+    expectTypeOf(
+      Result.collect({ count }, (): object => new RangeError()).unbox(),
+    ).toEqualTypeOf<typeof wide>()
+    expectTypeOf(
+      Result.collect({ count }, (): object => new RangeError()).unbox(),
+    ).toEqualTypeOf<ResultIndex<object, Err<2>>>()
   })
 
   it('attempt holds what result/attempt returns', () => {
@@ -269,9 +352,42 @@ describe('fan-in: collect and attempt are static ways in, at parity with /result
     ).toEqualTypeOf<ResultIndex<number, Err<1>>>()
   })
 
-  it('attempt refuses an async body, as result/attempt does', () => {
+  it('attempt with an unannotated take holds the default Error arm', () => {
+    expectTypeOf(
+      Result.attempt((take) => take(count) + 1).unbox(),
+    ).toEqualTypeOf<ResultIndex<number, Error>>()
+  })
+
+  it('attempt refuses what result/attempt refuses', () => {
     // @ts-expect-error — the body must return a plain value at once
     Result.attempt(async () => 1)
+    // @ts-expect-error — a generator body is refused
+    Result.attempt(function* () {
+      yield 1
+      return 1
+    })
+    // @ts-expect-error — a body that returns an Error is refused
+    Result.attempt(() => new RangeError())
+  })
+
+  it('a part typed object hides a Failure outside E, as with result/attempt (inherited limit)', () => {
+    const hidden = attempt((take: Take<Err<1>>) => {
+      take(getPart())
+      return 1
+    })
+    void hidden
+    expectTypeOf(
+      Result.attempt((take: Take<Err<1>>) => {
+        take(getPart())
+        return 1
+      }).unbox(),
+    ).toEqualTypeOf<typeof hidden>()
+    expectTypeOf(
+      Result.attempt((take: Take<Err<1>>) => {
+        take(getPart())
+        return 1
+      }).unbox(),
+    ).toEqualTypeOf<ResultIndex<number, Err<1>>>()
   })
 })
 

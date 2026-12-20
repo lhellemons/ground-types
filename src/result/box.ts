@@ -42,9 +42,8 @@ export type Result<T, E extends Error = Error> = import('./index.js').Result<
 /**
  * Refuses a `Result.success` value whose type may be an `Error`, surfacing
  * the diagnostic as a readable string naming `Result.from`: the Box's
- * wording of `/result`'s `NotPossiblyAnError`, which judges the value.
- * Exported so its exact wording can be pinned by type-level tests, like
- * `NotAResult`/`NotAPromise`.
+ * wording of `/result`'s `NotPossiblyAnError`, which judges the value and
+ * whose known limits it shares (docs/adr/0001-unboxed-maybe-and-result.md).
  */
 export type NotPossiblyAnErrorBox<T> =
   NotPossiblyAnError<T> extends string
@@ -99,14 +98,14 @@ class ResultBox<R> {
    * Boxes a `Result` already in hand — a factory's output, a combinator
    * chain's result — with both arms exact and no type arguments needed.
    * The way in {@link from} cannot be for a whole object-valued `Result`.
-   * Exactness is promised for a `Result` only. A raw value cannot be
-   * rejected, and is held as a `Result` of itself with a plain `Error` arm:
+   * Exactness is promised for a `Result` only. A raw value of a known type
+   * compiles and is held as a `Result` of itself with a plain `Error` arm:
    * `Result.box(5)` holds `Result<5, Error>` where `Result.from(5)` holds
-   * `Result<number, never>`; use `from` for a raw value. A `Success`
-   * narrowed out of a `Result` whose value type has a nullish member is
-   * held with that whole value type (docs/adr/0005-box-classes.md).
-   * `Result` only: the other classes' `from` already takes the thing
-   * itself, so `box` there would be a mere alias.
+   * `Result<number, never>`, and an object or `void` value is held as
+   * `from` holds it. An `unknown` value does not compile; use `from` for a
+   * raw value. A `Success` narrowed out of a `Result` whose value type has
+   * a nullish member is held with that whole value type
+   * (docs/adr/0005-box-classes.md). `Result` has the only `box`.
    */
   static box<T, E extends Error>(
     value: ResultValue<T, E>,
@@ -127,19 +126,20 @@ class ResultBox<R> {
    */
   static success<T extends NotPossiblyAnErrorBox<T>, E extends Error = never>(
     value: T,
-  ): ResultBox<Success<T, E>> {
+  ): ResultBox<Success<T, NoInfer<E>>> {
     return notImplemented(value)
   }
 
   /**
    * Boxes a known error as a `Failure` — the counterpart of
    * `result/failure`: error-first, phantom `T` defaulting to `never`. A Box
-   * holding only a `Failure` has no value type to recover to, so `orElse`
-   * and `fallback` on it are uncallable (docs/adr/0005-box-classes.md).
+   * holding only a `Failure` has no value type to recover to, whatever
+   * `T` is: `orElse` and `fallback` on it cannot produce a value, and
+   * recovery goes through `mapError` (docs/adr/0005-box-classes.md).
    */
   static failure<E extends Error, T = never>(
     error: E,
-  ): ResultBox<Failure<T, E>> {
+  ): ResultBox<Failure<NoInfer<T>, E>> {
     return notImplemented(error)
   }
 
@@ -160,10 +160,14 @@ class ResultBox<R> {
 
   /**
    * Fans several parts in and boxes the outcome — the counterpart of
-   * `result/collect`, with the same signatures: the first `Failure` among
-   * the parts, or the parts themselves as a `Success`. With `build`, a
-   * Success runs `build` on the parts and the Box holds what it returns.
-   * {@link attempt} is the imperative counterpart.
+   * `result/collect`, with the same signatures, whose docblock is the full
+   * contract. The Box holds the first `Failure` among the parts, or a
+   * `Success` holding the parts with every member unboxed. With `build`,
+   * `build` runs on those unboxed parts and the Box holds what it returns,
+   * a plain value or a `Result`. A `build` whose return type an `Error`
+   * fits (`object`, `unknown`) can return a `Failure` outside the held
+   * error arm, which the Box then holds as a value; give `build` a return
+   * type no `Error` fits. {@link attempt} is the imperative counterpart.
    */
   static collect<P extends Parts & CollectGuard<P>>(
     parts: P,
@@ -184,9 +188,14 @@ class ResultBox<R> {
 
   /**
    * Runs `body`, which unboxes Results with `take`, and boxes the outcome —
-   * the counterpart of `result/attempt`, with the same signature: the
-   * `Failure` a `take` met, or the body's value as a `Success`.
-   * {@link collect} is the declarative counterpart.
+   * the counterpart of `result/attempt`, with the same signature, whose
+   * docblock is the full contract. The Box holds the `Failure` that this
+   * attempt's own `take` met, or the body's value as a `Success`; a leave
+   * of another attempt's `take`, and any other throw, passes through. A
+   * part handed to `take` whose type an `Error` fits (`object`, `unknown`)
+   * can carry a `Failure` outside `E`, which the Box then holds under `E`;
+   * hand `take` a typed `Result`. {@link collect} is the declarative
+   * counterpart.
    */
   static attempt<T extends AttemptGuard<T>, E extends Error = Error>(
     body: (take: Take<E>) => T,

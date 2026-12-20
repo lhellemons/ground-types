@@ -439,8 +439,7 @@ describe('a Success narrowed out of a Result<number | undefined, E> keeps its un
       expectTypeOf<undefined>().toExtend<typeof widened>()
       void widened
       const boxed = ResultBox.box(maybeNumber).unbox()
-      expectTypeOf<undefined>().toExtend<typeof boxed>()
-      void boxed
+      expectTypeOf(boxed).toEqualTypeOf<Result<number | undefined, Invalid>>()
     }
   })
 
@@ -457,13 +456,14 @@ describe('a Success narrowed out of a Result<number | undefined, E> keeps its un
         ResultBox.box<number, Invalid>(maybeNumber).unbox(),
       ).toEqualTypeOf<Result<number, Invalid>>()
     }
+    // The andThen link turns a missing Success into a Failure of its own.
     expectTypeOf(
       ResultBox.box(maybeNumber)
         .andThen((n) =>
-          n === undefined ? ResultBox.failure(new Invalid()).unbox() : n,
+          n === undefined ? ResultBox.failure(new Other()).unbox() : n,
         )
         .unbox(),
-    ).toEqualTypeOf<Result<number, Invalid>>()
+    ).toEqualTypeOf<Result<number, Invalid | Other>>()
   })
 
   it('ruling undefined out of the whole Result first leaves the Failure arm at number | undefined', () => {
