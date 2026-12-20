@@ -481,6 +481,47 @@ describe('Result.from as a bare callback', () => {
     void [bare, named]
   })
 
+  it('does not wrap a generic Result in another Result through Result.from (Breaking)', () => {
+    type In<T> = ResultIndex<T, InvalidUser>
+    type Out<T> = ResultIndex<In<T>, Error>
+    const named = <T>(x: In<T>): Out<T> =>
+      // @ts-expect-error - declare the flat Result<T, Error>
+      Result.from<In<T>, Error>(x).unbox()
+    const inferred = <T>(x: In<T>): Out<T> =>
+      // @ts-expect-error - declare the flat Result<T, Error>
+      Result.from(x).unbox()
+    void [named, inferred]
+  })
+
+  it('does not fit Result.from of a nullish value into a broad declared return type (Breaking)', () => {
+    // Accepted by the owner with the broad-return break (#204).
+    type Wide = ReturnType<typeof Result.from<unknown>>
+    type Nothing = ReturnType<typeof Result.from<undefined>>
+    // @ts-expect-error - name the type argument or the nullish type
+    // eslint-disable-next-line @typescript-eslint/unbound-method -- under test
+    const contract: (x: undefined) => Wide = Result.from
+    // @ts-expect-error - name the type argument or the nullish type
+    // eslint-disable-next-line @typescript-eslint/unbound-method -- under test
+    void [undefined].map<Wide>(Result.from)
+    // @ts-expect-error - name the type argument or the nullish type
+    // eslint-disable-next-line @typescript-eslint/unbound-method -- under test
+    void Promise.resolve(undefined).then<Wide>(Result.from)
+    const unboxed = (x: undefined): ResultIndex<unknown> =>
+      // @ts-expect-error - Result.from<unknown>(x)
+      Result.from(x).unbox()
+    // eslint-disable-next-line @typescript-eslint/unbound-method -- under test
+    const named: (x: undefined) => Wide = Result.from<unknown>
+    // eslint-disable-next-line @typescript-eslint/unbound-method -- under test
+    const nullish: (x: undefined) => Nothing = Result.from
+    // eslint-disable-next-line @typescript-eslint/unbound-method -- under test
+    void [undefined].map<Nothing>(Result.from)
+    // eslint-disable-next-line @typescript-eslint/unbound-method -- under test
+    void Promise.resolve(undefined).then<Nothing>(Result.from)
+    const unboxedNamed = (x: undefined): ResultIndex<unknown> =>
+      Result.from<unknown>(x).unbox()
+    void [contract, unboxed, named, nullish, unboxedNamed]
+  })
+
   it('does not take a union of promise types as a bare then callback (Breaking)', () => {
     const bare = <T, U>(p: Promise<T> | Promise<U>) =>
       // @ts-expect-error - name the type argument: p.then(Result.from<T | U>)

@@ -481,8 +481,9 @@ all:
   name the error type as well);
 - a contradictory explicit pair is accepted
   (`result<number | Error, Invalid>(new Error())`, typed
-  `Result<number, Invalid>`; don't name an error type the value can't be, let
-  it infer);
+  `Result<number, Invalid>`; 0.4.0 compiled it too, typed
+  `Result<number | Error, Invalid>`, so what changes is that the value arm
+  drops `Error`; don't name an error type the value can't be, let it infer);
 - an instantiation expression follows the direct call:
   `ReturnType<typeof result<number>>` is `Result<number, never>` (name the
   error type: `typeof result<number, Error>`);
@@ -507,7 +508,10 @@ all:
 - in generic code, a variable seeded by `result<T, E>(x)` (or
   `Result.from<T, E>(x).unbox()`) no longer accepts a plain `Result<T, E>`,
   because the value arm is `Exclude<T, Error>`; annotate the variable
-  (`let current: Result<T, E> = result<T, E>(x)`);
+  (`let current: Result<T, E> = result<T, E>(x)`); for the same reason a
+  generic `Result<T, Invalid>` cannot be wrapped in a
+  `Result<Result<T, Invalid>, Error>` short of a cast, so declare the flat
+  `Result<T, Error>` and return the value itself;
 - a bare `result` or `Result.from` in a generic adapter with a broad declared
   return type (`<T>(xs: T[]): Result<unknown, Error>[] => xs.map(result)`, and
   `p.then`, `Array.from(xs, result)` and `Promise.all(xs.map(result))` alike)
@@ -515,9 +519,15 @@ all:
   `Result.from<unknown>`), or drop the return annotation and let the helper's
   return type be inferred; a generic callable type with that return does not
   accept the bare factory either (`<T>(x: T) => Result<unknown, Error>`;
-  assign `result<unknown>` or `Result.from<unknown>`).
-- in generic code over an `E extends Error`, a bare `result` or `Result.from`,
-  or what it returns, does not fit a declared type that names `E` as the error
+  assign `result<unknown>` or `Result.from<unknown>`). The same refusal reaches
+  a value that is or may be `null`, `undefined` or `void`, without any type
+  parameter (`(x: undefined) => Result<unknown, Error> = result`,
+  `[1, undefined].map<Result<unknown, Error>>(result)`); name the type
+  argument, or name the nullish type in the return.
+- in generic code over an `E extends Error`, a bare `result`, or what `result`
+  or `Result.from(x).unbox()` returns (or a bare `Result.from` as a `map`,
+  `then`, `Array.from` or `Promise.all` callback), does not fit a declared
+  type that names `E` as the error
   arm (`<E extends Error>(x: E) => Result<unknown, E> = result`,
   `return result(x)`, `xs.map(result)`), because the default error arm stays
   deferred; name both type arguments in a wrapper (`result<never, E>(x)`,

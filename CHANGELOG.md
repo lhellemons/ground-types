@@ -168,6 +168,9 @@ later is required.
   `s: Failure<number, Invalid>`, and `let s = success(n)` with `n: number`
   followed by `s = x` with `x: Success<number, Invalid>`, no longer compile. Annotate the
   variable.
+- **Breaking:** `result(e)` of an `Error` value now has phantom `T = never`:
+  `result(new Invalid())` is `Failure<never, Invalid>`, where it was
+  `Failure<Invalid, Invalid>`.
 - **Breaking:** `failure<E>(e)` now has phantom `T = never`, where it had
   `unknown`.
 - **Breaking:** the one-type-argument form `result<X>(v)` binds the
@@ -193,7 +196,17 @@ later is required.
   `<T extends number, E extends Error>(x: T | E, fallback: Result<T, E>) => { let current = result<T, E>(x); current = fallback }`
   is refused, because the seed's value arm is `Exclude<T, Error>`. Annotate
   the variable: `let current: Result<T, E> = result<T, E>(x)`, and likewise
-  `let current: Result<T, E> = Result.from<T, E>(x).unbox()`.
+  `let current: Result<T, E> = Result.from<T, E>(x).unbox()`. The same
+  `Exclude` keeps a generic `Result` from being wrapped in another: with
+  `x: Result<T, Invalid>`, the contract
+  `<T>(x: Result<T, Invalid>) => Result<Result<T, Invalid>, Error> = result`,
+  and `result<Result<T, Invalid>, Error>(x)` or
+  `Result.from<Result<T, Invalid>, Error>(x).unbox()` under that return type,
+  no longer compile; `return result(x)` and `return Result.from(x).unbox()`
+  there compiled on 0.4.0 and are refused too. Naming
+  `Exclude<Result<T, Invalid>, Error>` does not help, and short of a cast no
+  wrapper gives the nested type. Declare the flat one and return `x` itself:
+  `(x: Result<T, Invalid>): Result<T, Error> => x`.
 - **Breaking:** a bare `result` no longer fits a generic helper with a broad
   declared return type:
   `const wideMap = <T>(xs: T[]): Result<unknown, Error>[] => xs.map(result)`
@@ -205,7 +218,19 @@ later is required.
   accepts the bare factory either:
   `const lift: <T>(x: T) => Result<unknown, Error> = result` is refused, and so
   is the `Result.from` form. Assign the named one, `result<unknown>` or
-  `Result.from<unknown>`.
+  `Result.from<unknown>`. A value that is or may be `null`, `undefined` or
+  `void` meets the same refusal without any type parameter:
+  `const f: (x: undefined) => Result<unknown, Error> = result`,
+  `[1, undefined].map<Result<unknown, Error>>(result)` and
+  `Promise.resolve(undefined).then<Result<unknown, Error>>(result)` compiled on
+  0.4.0 and are refused (TS2322 or TS2345), as are the `Result.from` forms
+  under the boxed return type; so are `return result(x)` and
+  `return Result.from(x).unbox()` in a helper so declared. Name the type
+  argument (`result<unknown>`, `Result.from<unknown>`), or name the nullish
+  type in the return: `(x: undefined) => Result<undefined, Error> = result`,
+  `[1, undefined].map<Result<number | undefined, Error>>(result)`. For the
+  unboxed `result` contracts and callbacks, adding `| undefined` to the return
+  type also works.
 - **Breaking:** in generic code, a bare `result` or `Result.from` no longer
   maps a union of array types: `<T, U>(xs: T[] | U[]) => xs.map(result)` is
   refused. Wrap it, `xs.map((x) => result(x))`, or name the type argument,
@@ -252,26 +277,33 @@ later is required.
   `flatMap` infers `number` and the callback may return `Failure<number[],
 Error>`. Name the element type: `.flatMap<number | Error>(result)`.
 - **Breaking:** generic code over an `E extends Error` can no longer give a
-  bare `result` or `Result.from`, or what it returns, a declared type that names
-  `E` as the error arm. 0.4.0 compiled it; it is now refused (TS2322).
+  bare `result`, or what `result` or `Result.from(x).unbox()` returns, a
+  declared type that names `E` as the error arm. 0.4.0 compiled it; it is now
+  refused (TS2322, or TS2345 for a callback).
   `const lift: <E extends Error>(x: E) => Result<unknown, E> = result` is
-  refused, as are the contracts returning `Result<E, E>` or `E`. So are a
-  helper's `return result(x)` or `return Result.from(x).unbox()` declared
-  `Result<unknown, E>`, and `xs.map(result)`, `p.then(result)`,
+  refused, as are the contracts returning `Result<E, E>` or `E`, and
+  `<E extends Error>(x: E & { readonly source: string }) => Result<unknown, E>`.
+  So are a helper's `return result(x)` or `return Result.from(x).unbox()`
+  declared `Result<unknown, E>`, and `xs.map(result)`, `p.then(result)`,
   `Array.from(xs, result)`, `Promise.all(xs.map(result))`,
   `xs.map((x) => result(x))` and `p.then((x) => result(x))` under the matching
-  return type. The bare `Result.from` is refused in the same `map`, `then`,
-  `Array.from` and `Promise.all` positions under a return type naming the boxed
-  form. Name both type arguments in a wrapper, `result<never, E>(x)` or
+  return type, and an explicit callback return type,
+  `<E extends Error>(p: Promise<E>) => p.then<Result<never, E>>(result)`. The
+  bare `Result.from` is refused in the same `map`, `then`, `Array.from` and
+  `Promise.all` positions under a return type naming the boxed form. Name both
+  type arguments in a wrapper, `result<never, E>(x)` or
   `Result.from<never, E>(x)` (`result<T, E>(x)` where there is also a value
   arm `T`):
-  `const lift: <E extends Error>(x: E) => Result<unknown, E> = <E extends Error>(x: E) => result<never, E>(x)`.
-  Calls and callbacks over a concrete error type, such as
-  `(x: TypeError) => Result<unknown, TypeError> = result`, are unaffected.
+  `const lift: <E extends Error>(x: E) => Result<unknown, E> = <E extends Error>(x: E) => result<never, E>(x)`,
+  and `p.then<Result<never, E>>((x) => result<never, E>(x))`. A concrete error
+  type that is not nullish is still assignable to the contract shown:
+  `(x: TypeError) => Result<unknown, TypeError> = result`.
 - **Breaking:** a contradictory explicit pair is accepted, by `result` and by
   `Result.from` alike: `result<number | Error, Invalid>(new Error())` is typed
-  `Result<number, Invalid>` although the value is a plain `Error`. Don't name
-  an error type the value can't be; let it infer.
+  `Result<number, Invalid>` although the value is a plain `Error`. 0.4.0
+  compiled that call too, typed `Result<number | Error, Invalid>`; what changes
+  is that the value arm drops `Error`. Don't name an error type the value can't
+  be; let it infer.
 - `SuccessArm` carries a third marker, `[_error]?: never`, so that no `Failure`
   can pass as a `Success`.
 - Add `ErrorArmOf<V>`, the error arm `result` and `Result.from` infer from a

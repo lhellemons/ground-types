@@ -865,6 +865,73 @@ describe('result as a bare callback', () => {
     void [direct, map, then, from, all, orNumber, orNothing, phantom]
   })
 
+  it('does not wrap a generic Result in another Result (Breaking)', () => {
+    // The generic seeded-variable limit: `Exclude` of the inner Result drops
+    // its Failure arm, which is an Error.
+    type In<T> = Result<T, Invalid>
+    type Out<T> = Result<In<T>, Error>
+    // @ts-expect-error - declare the flat Result<T, Error>
+    const contract: <T>(x: In<T>) => Out<T> = result
+    const named = <T>(x: In<T>): Out<T> =>
+      // @ts-expect-error - declare the flat Result<T, Error>
+      result<In<T>, Error>(x)
+    const inferred = <T>(x: In<T>): Out<T> =>
+      // @ts-expect-error - declare the flat Result<T, Error>
+      result(x)
+    const excluded = <T>(x: In<T>) =>
+      // @ts-expect-error - naming the Exclude does not help
+      result<Exclude<In<T>, Error>, Error>(x)
+    const flat = <T>(x: In<T>): Result<T, Error> => x
+    const flatContract: <T>(x: In<T>) => Result<T, Error> = flat
+    void [contract, named, inferred, excluded, flatContract]
+  })
+
+  it('does not fit a nullish value into a broad declared return type (Breaking)', () => {
+    // Accepted by the owner with the broad-return break (#204).
+    type Wide = Result<unknown, Error>
+    const maybe = [1, undefined]
+    // @ts-expect-error - name the type argument or the nullish type
+    const contract: (x: undefined) => Wide = result
+    // @ts-expect-error - name the type argument or the nullish type
+    const nul: (x: null) => Wide = result
+    // @ts-expect-error - name the type argument or the nullish type
+    const voided: (x: void) => Wide = result
+    // @ts-expect-error - name the type argument or the nullish type
+    void [undefined].map<Wide>(result)
+    // @ts-expect-error - name the type argument or the nullish type
+    void maybe.map<Wide>(result)
+    // @ts-expect-error - name the type argument or the nullish type
+    void Promise.resolve(undefined).then<Wide>(result)
+    const returned = (x: number | undefined): Wide =>
+      // @ts-expect-error - result<unknown>(x)
+      result(x)
+    const named: (x: undefined) => Wide = result<unknown>
+    const returnedNamed = (x: number | undefined): Wide => result<unknown>(x)
+    const nullish: (x: undefined) => Result<undefined, Error> = result
+    const nullNamed: (x: null) => Result<null, Error> = result
+    const voidNamed: (x: void) => Result<void, Error> = result
+    const orUndefined: (x: undefined) => Wide | undefined = result
+    void [contract, nul, voided, returned]
+    void [named, returnedNamed, nullish, nullNamed, voidNamed, orUndefined]
+    void [undefined].map<Result<undefined, Error>>(result)
+    void maybe.map<Result<number | undefined, Error>>(result)
+    void Promise.resolve(undefined).then<Result<undefined, Error>>(result)
+  })
+
+  it('does not take an explicit then type argument naming a generic E (Breaking)', () => {
+    // Accepted by the owner with the declared-type break (#204).
+    const bare = <E extends Error>(p: Promise<E>) =>
+      // @ts-expect-error - wrap it: result<never, E>(x)
+      p.then<Result<never, E>>(result)
+    const wrapped = <E extends Error>(p: Promise<E>) =>
+      p.then<Result<never, E>>((x) => result<never, E>(x))
+    void [bare, wrapped]
+  })
+
+  it('types an Error value with a never value arm (Breaking)', () => {
+    expectTypeOf(result(new Invalid())).toEqualTypeOf<Failure<never, Invalid>>()
+  })
+
   it('keeps the inferred error arm for a generic wrapper annotated with it', () => {
     type Lifted<T> = Result<Exclude<T, Error>, ErrorArmOf<T>>
     const wrapped = <T>(x: T): Lifted<T> => result(x)
