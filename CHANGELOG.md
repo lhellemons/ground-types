@@ -253,8 +253,8 @@ later is required.
   `p.then((x) => result(x)).then(result)`. Wrap the second:
   `.then((x) => result(x))`.
 - **Breaking:** exported, unannotated generic code that chains `result` can get
-  no declaration file (TS7056, only with `declaration` on, `--noEmit` included). Where the limit
-  falls depends on the shape and the input. For a plain type parameter it is
+  no declaration file (TS7056, only with `declaration` on, `--noEmit`
+  included). Where the limit falls depends on the shape and the input. For a plain type parameter it is
   four `.then` steps, such as
   `<T>(p: Promise<T>) => p.then(result).then((x) => result(x)).then((x) => result(x)).then((x) => result(x))`,
   or five `.map` steps or nested calls; wider inputs, such as a union of type

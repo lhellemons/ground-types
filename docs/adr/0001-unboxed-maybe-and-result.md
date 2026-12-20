@@ -508,8 +508,8 @@ owner accepted is the explicit list after these entries:
 - a bare `flatMap(result)` on `number[][]` does not compile, as on 0.4.0
   (TS2345), for the same reason; it compiles where the callback's whole return
   type fits the return `flatMap` infers, as on `unknown[][]` or
-  `{ toString(): string }[][]`. The overload pair had lifted this limit (name the element type:
-  `.flatMap<number | Error>(result)`);
+  `{ toString(): string }[][]`. The overload pair had lifted this limit (name
+  the element type: `.flatMap<number | Error>(result)`);
 - in generic code, a bare `result` chained after another generic
   Result-producing step no longer compiles
   (`p.then(result).then(result)`, and `p.then((x) => result(x)).then(result)`;
