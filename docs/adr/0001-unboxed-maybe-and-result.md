@@ -472,8 +472,9 @@ direct-call inference above (#151).
 `result<V, E extends Error = ErrorArmOf<V>>(value: V | NoInfer<E>)` (see the end
 of this update), replaces the overload pair and
 keeps both the direct-call inference and a bare callback's value type and check (`[1, 2].map(result)` is
-`Result<number, never>[]`). The accepted regressions are listed under
-**Breaking** in the CHANGELOG, each with its migration:
+`Result<number, never>[]`). The regressions are listed under
+**Breaking** in the CHANGELOG, each with its migration; the owner accepted them
+except the one marked pending:
 
 - one explicit type argument on a value that fits neither it nor its default
   error arm no longer compiles (`result<number>(x)` with `x: number | Error`;

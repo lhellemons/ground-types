@@ -319,12 +319,19 @@ export {}
       })
 
       it('cannot check the unnamed chain of three (known limit)', async () => {
-        const run = await check('unnamed.ts', chain('result', 'result'))
+        const text = chain('result', 'result')
+        const run = await check('unnamed.ts', text)
         // 2 is tsc's exit status for diagnostics with nothing emitted.
         expect(run).toMatchObject({ status: 2, stderr: '' })
-        const codes = run.stdout.match(/error TS\d+/g) ?? []
-        expect(codes.length).toBeGreaterThan(0)
-        for (const code of codes) expect(code).toBe('error TS2590')
+        // Every diagnostic is at the chain expression, after `  return `.
+        const line = text.split('\n').findIndex((l) => l.includes('return p'))
+        const chainAt = `unnamed.ts(${String(line + 1)},10): error TS2590:`
+        const errors = run.stdout
+          .split('\n')
+          .filter((l) => l.includes('error TS'))
+        expect(errors.length).toBeGreaterThan(0)
+        for (const error of errors)
+          expect(error.slice(0, chainAt.length)).toBe(chainAt)
       })
 
       it('checks once every step names its type argument', async () => {
