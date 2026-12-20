@@ -253,7 +253,7 @@ later is required.
   `p.then((x) => result(x)).then(result)`. Wrap the second:
   `.then((x) => result(x))`.
 - **Breaking:** exported, unannotated generic code that chains `result` can get
-  no declaration file (TS7056, only with declaration emit on). Where the limit
+  no declaration file (TS7056, only with `declaration` on, `--noEmit` included). Where the limit
   falls depends on the shape and the input. For a plain type parameter it is
   four `.then` steps, such as
   `<T>(p: Promise<T>) => p.then(result).then((x) => result(x)).then((x) => result(x)).then((x) => result(x))`,
@@ -284,16 +284,17 @@ later is required.
   `Promise<PromiseLike<number>>` or `Promise<number | Promise<number>>`,
   `p.then(result)` is refused (TS2345), because `then` infers the callback's
   return from the inner `number` and the `Failure` arm does not fit it. It
-  compiles where that return does fit, as with an inner type that a plain
-  `Error` is assignable to (`unknown`, `{ toString(): string }`).
+  compiles where the callback's whole return type fits the return `then`
+  infers, as with an inner `unknown` or `{ toString(): string }`.
   The unreleased overload signatures accepted the refused forms; this release
   keeps the 0.4.0 limit. Resolve it first: `Promise.resolve(p).then(result)`.
 - A bare `result` passed to `flatMap` on an array of arrays can fail to
   compile, as in 0.4.0: `[[1, 2], [3]].flatMap(result)` is refused (TS2345),
   because `flatMap` infers `number` and the callback may return
-  `Failure<number[], Error>`. Where a plain `Error` is assignable to the inner
-  element type (`{ toString(): string }[][]`), it compiles. The unreleased
-  overload signatures accepted the refused form. Name the element type:
+  `Failure<number[], Error>`. It compiles where the callback's whole return
+  type fits the return `flatMap` infers, as with `unknown[][]` or
+  `{ toString(): string }[][]`. The unreleased overload signatures accepted the
+  refused form. Name the element type:
   `.flatMap<number | Error>(result)`.
 - **Breaking:** generic code over an `E extends Error` can no longer give a
   bare `result`, or what `result` or `Result.from(x).unbox()` returns, a

@@ -493,9 +493,9 @@ owner accepted is the explicit list after these entries:
 - a bare `p.then(result)` is refused on `Promise<Promise<number>>`,
   `Promise<PromiseLike<number>>` and `Promise<number | Promise<number>>`, as
   on 0.4.0 (TS2345): the `Failure` arm does not fit the callback return that
-  `then` infers from the inner `number`. Where the return does fit, as with an
-  inner type a plain `Error` is assignable to (`unknown`,
-  `{ toString(): string }`), it compiles. The overload pair had lifted this
+  `then` infers from the inner `number`. It compiles where the callback's whole
+  return type fits that inferred return, as with an inner `unknown` or
+  `{ toString(): string }`. The overload pair had lifted this
   limit (`Promise.resolve(p).then(result)` works on the refused forms);
 - a long chain of `result`, `then` or `map`,
   with inferred type arguments over a generic input can fail to type-check
@@ -506,9 +506,9 @@ owner accepted is the explicit list after these entries:
   of the value arm: `result<number | Invalid, Error>(x)` is
   `Result<number, Error>`;
 - a bare `flatMap(result)` on `number[][]` does not compile, as on 0.4.0
-  (TS2345), for the same reason; where a plain `Error` is assignable to the
-  inner element type (`{ toString(): string }[][]`) it does. The overload pair
-  had lifted this limit (name the element type:
+  (TS2345), for the same reason; it compiles where the callback's whole return
+  type fits the return `flatMap` infers, as on `unknown[][]` or
+  `{ toString(): string }[][]`. The overload pair had lifted this limit (name the element type:
   `.flatMap<number | Error>(result)`);
 - in generic code, a bare `result` chained after another generic
   Result-producing step no longer compiles

@@ -732,7 +732,7 @@ describe('result as a bare callback', () => {
     void [bare, wrapped]
   })
 
-  it('does not take a nested promise as a bare then callback (a limit 0.4.0 had)', () => {
+  it('does not take a nested promise of a number as a bare then callback (a limit 0.4.0 had)', () => {
     const p = null as unknown as Promise<Promise<number>>
     // @ts-expect-error - resolve it first: Promise.resolve(p).then(result)
     void p.then(result)
@@ -741,7 +741,7 @@ describe('result as a bare callback', () => {
     >()
   })
 
-  it('does not take a nested promise-like or a union holding a promise as a bare then callback (a limit 0.4.0 had)', () => {
+  it('does not take a nested promise-like of a number, or a union holding a promise of one, as a bare then callback (a limit 0.4.0 had)', () => {
     const like = null as unknown as Promise<PromiseLike<number>>
     const either = null as unknown as Promise<number | Promise<number>>
     // @ts-expect-error - resolve it first: Promise.resolve(like).then(result)
@@ -756,7 +756,7 @@ describe('result as a bare callback', () => {
     >()
   })
 
-  it('takes a nested promise or array as a bare callback where an Error fits the inner type', () => {
+  it('takes a nested promise or array of a { toString(): string } as a bare callback', () => {
     type Value = { toString(): string }
     const p = null as unknown as Promise<Promise<Value>>
     const xs = null as unknown as Value[][]
@@ -773,7 +773,7 @@ describe('result as a bare callback', () => {
     >()
   })
 
-  it('refuses a bare flatMap callback on array-valued input (a limit 0.4.0 had)', () => {
+  it('refuses a bare flatMap callback on arrays of number arrays (a limit 0.4.0 had)', () => {
     const nested = [[1, 2], [3]]
     // @ts-expect-error - name the element type: flatMap<number | Error>(result)
     void nested.flatMap(result)
