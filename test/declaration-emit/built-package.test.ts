@@ -3,7 +3,7 @@ import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import ts from 'typescript'
 
 /**
@@ -105,6 +105,12 @@ describe(
       )
       writeFileSync(join(work, 'package.json'), '{"type":"module"}')
     })
+    /* `compile` is synchronous and the tests are too, so without this the
+       worker's event loop gets no turn for the whole file, and Vitest's
+       worker RPC times out once that passes its 60 s window (as on CI).
+       A timer turn before each test lets the pending messages through. */
+    beforeEach(() => new Promise<void>((done) => setTimeout(done, 0)))
+
     afterAll(() => {
       if (work) rmSync(work, { recursive: true, force: true })
     })
