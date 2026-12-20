@@ -123,23 +123,43 @@ import type { Result } from '@lhellemons/ground-types/result'
       {
         shape: 'arrow',
         last: 3,
+        namedLast: 5,
         code: (n: number) => `<T>(p: Promise<T>) => p${arrows(n)}`,
+        named: (n: number) =>
+          `<T>(p: Promise<T>) => p.then(result<unknown>)${arrows(n - 1)}`,
+        every: (n: number) =>
+          `<T>(p: Promise<T>) => p${'.then(result<unknown>)'.repeat(n)}`,
       },
       {
         shape: 'bareFirst',
         last: 3,
+        namedLast: 5,
         code: (n: number) =>
           `<T>(p: Promise<T>) => p.then(result)${arrows(n - 1)}`,
+        named: (n: number) =>
+          `<T>(p: Promise<T>) => p.then(result<unknown>)${arrows(n - 1)}`,
+        every: (n: number) =>
+          `<T>(p: Promise<T>) => p.then(result<unknown>)${'.then((x) => result<unknown>(x))'.repeat(n - 1)}`,
       },
       {
         shape: 'map',
         last: 4,
+        namedLast: 6,
         code: (n: number) => `<T>(xs: T[]) => xs${maps(n)}`,
+        named: (n: number) =>
+          `<T>(xs: T[]) => xs.map(result<unknown>)${maps(n - 1)}`,
+        every: (n: number) =>
+          `<T>(xs: T[]) => xs${'.map(result<unknown>)'.repeat(n)}`,
       },
       {
         shape: 'nested',
         last: 4,
+        namedLast: 6,
         code: (n: number) => `<T>(x: T) => ${nested(n)}`,
+        named: (n: number) =>
+          `<T>(x: T) => ${'result('.repeat(n - 1)}result<unknown>(x)${')'.repeat(n - 1)}`,
+        every: (n: number) =>
+          `<T>(x: T) => ${'result<unknown>('.repeat(n)}x${')'.repeat(n)}`,
       },
     ]
     const emit = (name: string, expression: string) =>
@@ -150,7 +170,9 @@ import type { Result } from '@lhellemons/ground-types/result'
         true,
       )
 
-    describe.each(shapes)('a $shape chain', ({ shape, last, code }) => {
+    describe.each(shapes)('a $shape chain', (row) => {
+      const { shape, last, namedLast, code, named, every } = row
+
       it('emits at its last length, naming both public error-arm types', () => {
         const emitted = emit(shape, code(last))
         expect(emitted.diagnostics).toEqual([])
@@ -170,6 +192,23 @@ import type { Result } from '@lhellemons/ground-types/result'
         expect(diagnostics).toEqual([
           expect.stringContaining(`${shape}.ts TS7056`),
         ])
+      })
+
+      it('reaches two steps further when the first step names its type argument', () => {
+        expect(emit(shape, named(namedLast)).diagnostics).toEqual([])
+        expect(emit(shape, named(namedLast + 1)).diagnostics).toEqual([
+          expect.stringContaining(`${shape}.ts TS7056`),
+        ])
+      })
+
+      it('emits at any length when every step names its type argument', () => {
+        const emitted = emit(shape, every(24))
+        expect(emitted.diagnostics).toEqual([])
+        const declarations = emitted.declarations[`${shape}.d.ts`] ?? ''
+        expect(declarations).toContain(`const ${shape}:`)
+        expect(
+          compile({ [`${shape}.d.ts`]: declarations }, false).diagnostics,
+        ).toEqual([])
       })
     })
 

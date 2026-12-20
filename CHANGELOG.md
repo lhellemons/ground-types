@@ -218,11 +218,15 @@ later is required.
   `<T>(p: Promise<T>) => p.then(result).then((x) => result(x)).then((x) => result(x)).then((x) => result(x))`,
   or five `.map` steps or nested calls; wider inputs, such as a union of type
   parameters or a `Result`, reach it sooner (four `.map` steps on
-  `Result<T>[]`), and declarations grow large before it. Name the first step's
-  type argument (`p.then(result<unknown>)`), which works for every shape.
-  Annotating the return type (`Promise<Result<Exclude<T, Error>, Error>>`)
-  also works for a plain type parameter, but widens the error arm to `Error`
-  and can fail for a union input.
+  `Result<T>[]`), and declarations grow large before it. Name the type argument
+  on every step (`p.then(result<unknown>).then(result<unknown>)`,
+  `result<unknown>(result<unknown>(x))`), which holds at any length and widens
+  the value arm to `unknown` and the error arm to `Error`. Naming only the
+  first step's reaches two steps further for a plain type parameter (five
+  `.then` steps, six `.map` steps or nested calls), and no more. Annotating the
+  return type (`Promise<Result<Exclude<T, Error>, Error>>`) helps a plain type
+  parameter for a few steps, but widens the error arm, can fail for a union
+  input, and long nested calls still fail (TS2590).
 - **Breaking:** a bare `result` no longer takes a nested promise:
   with `p: Promise<Promise<number>>`, `p.then(result)` is refused. Resolve it
   first: `Promise.resolve(p).then(result)`.

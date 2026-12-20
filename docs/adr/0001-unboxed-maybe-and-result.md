@@ -514,9 +514,11 @@ keeps both the direct-call inference and a bare callback's value type and check 
   file (TS7056), at a length that depends on the shape and the input: four
   `.then` steps or five `.map` or nested steps for a plain type parameter,
   fewer for wider inputs such as a union of type parameters or `Result`s. Name
-  the first step's type argument (`result<unknown>`), which works for every
-  shape; an annotated return type widens the error arm to `Error` and can fail
-  for a union input.
+  the type argument on every step (`result<unknown>`), which holds at any
+  length and widens the arms to `unknown` and `Error`; naming only the first
+  step's reaches two steps further, and an annotated return type widens the
+  error arm, can fail for a union input and does not hold for long nested
+  calls (TS2590).
 
 The owner accepted as documented breaks, each with its migration: the
 one-type-argument form (instantiation expressions follow it), the contradictory
