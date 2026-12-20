@@ -64,7 +64,8 @@ and names its own workaround-ness — and declaration emit closes the silent
 version of the leak: a consumer's own `.d.ts` that would need to name a Box
 type fails with TS4094 rather than shipping one.
 
-Each Box subpath exports **one name with both meanings**: the class in
+Each Box subpath exports **one name with both meanings**, beside that
+subpath's worded guards (see "What the Box subpaths export"): the class in
 value position, the module's unboxed type in type position —
 
 ```ts
@@ -99,7 +100,8 @@ counterpart's applied to that held type — which is what makes recovery
 tracking free: `.orElse(d)` holds a `Success` and the terminal says so.
 
 The **hard stop is at `Call`**. No boxed `Promise`, no `State` class, no
-async variants of `map`/`andThen`. Invoking a `Call` hands you the existing
+async variants of `map`/`andThen`, and no Best Effort class (the
+2026-12-20 amendment below). Invoking a `Call` hands you the existing
 async API, which is already chainable because `AbortablePromise` is already
 a class.
 
@@ -130,7 +132,9 @@ Where a helper lands on a class is decided by four clauses, in order:
    constructor's name on every class — `Maybe.maybe` would stutter),
    `Maybe.just`, `Maybe.nothing`, `Maybe.fromNullable`, `Result.success`,
    `Result.failure`, `Fn.identity`, `Fn.constant`, the two crossings
-   (`Maybe.fromResult`, `Result.fromMaybe`), and `Result.box` — the way in
+   (`Maybe.fromResult`, `Result.fromMaybe`), the fan-in statics
+   `Result.collect` and `Result.attempt` (added by the 2026-12-20
+   amendment below), and `Result.box` — the way in
    for a `Result` already in hand, a factory's output above all. `box`
    exists on `Result` alone: only Result's encoding can lose an arm on the
    way in (`from`'s `T | E` inference), where `Maybe.from` already takes
@@ -203,7 +207,8 @@ three verified places:
   the 2026-11-14 amendment to ADR 0001 (it defaulted `E = Error` before,
   which made this default divergent). A known-good seed carries no error
   arm, so a Box chain's union holds exactly what its links contribute.
-  The Box's `success` takes no `NotPossiblyAnError` guard yet (#89).
+  **Update, 2026-12-20:** the Box's `success` takes a Box-worded guard,
+  `NotPossiblyAnErrorBox`; see the amendment below.
 
 The error-type union itself survives arbitrarily long chains in both
 styles — measured at 32 links against the real modules, every arm intact,
@@ -237,7 +242,9 @@ its `Error` check; since #91 it calls the shared module-private
 `internal/is-error` guard (`Error.prototype` on the prototype chain, by
 `isPrototypeOf`, not `instanceof Error`), a module of its own that imports
 neither `/maybe` nor `/result`. `result/fromMaybe` still inlines
-`=== undefined`.
+`=== undefined`. **Update, 2026-12-20:** the static `Maybe.fromResult`
+uses that same guard, not an inlined `instanceof Error`; see the
+amendment below.
 
 The no-runtime-cycle boundary remains **convention-only**, exactly as
 ADR-0001 records for the bridges; the Box modules extend that convention,
@@ -345,10 +352,12 @@ compose as an `Fn`, and re-enter `Call.from`.
 
 ### What the Box subpaths export
 
-Each Box subpath exports the class's own name (both meanings) and nothing
-else. Of the layer's own type helpers, only the **worded guards** are
+Each Box subpath exports the class's own name (both meanings) and that
+subpath's worded guards. Of the layer's own type helpers, only the
+**worded guards** are
 public — `UnaryInput` and `NotAbortable` on their subpaths, `NotAsync` on
-`/fn/box`, joining `NotAResult` and `NotAPromise`, each pinned by its
+`/fn/box`, `NotPossiblyAnErrorBox` on `/result/box` (since the 2026-12-20
+amendment below), joining `NotAResult` and `NotAPromise`, each pinned by its
 exact message string. Computed plumbing (`Present`, `Mapped`, `ValueOf`,
 `ErrorOf`, the phantom handles) stays module-private — the line
 `src/result/index.ts` already draws: a message a consumer will read is
@@ -370,8 +379,10 @@ absent from the exports map.
   reaches, not what it counts: `Maybe`, `Result`, and `Fn` land at
   0.27–0.57 kB gzip; `Call` is ~1 kB because `Call.prototype.abortable`
   reaches `AbortablePromise`. Recorded, not acted on.
-- **The surface ships with its implementation, as 0.4.0 — minor, and
-  nothing publishes before that.** Until then the gap on main is guarded
+- **The surface ships with its implementation, in a minor release, and
+  nothing publishes before that.** (The original plan named 0.4.0;
+  **Update, 2026-12-20:** the wiring and release are #227's, with no
+  version named here.) Until then the gap on main is guarded
   by unwiring, not convention: the signature files and their `.test-d.ts`
   pins are on main, but no `/box` subpath is declared in the exports map,
   the root re-exports nothing new, and the `act` family sits in its own
@@ -456,4 +467,179 @@ of shipping.
    `from`'s docblock steers Results-in-hand at `Result.box`, whose
    parameter is the Result union itself and infers both arms exactly.
    (`box`'s own raw-value degradation to `from`'s behaviour is recorded
-   in its docblock, harmless.)
+   in its docblock, harmless. **Update, 2026-12-20:** `box` no longer
+   promises that; see the amendment below.)
+10. **A `Success` narrowed out of a `Result` with a nullish value member
+    widens back through `Result.box`** (the 2026-12-20 amendment below).
+11. **A Box holding only a `Failure` cannot recover to a value through
+    `orElse` or `fallback`**, whatever its `T`: `orElse` takes `never`,
+    and only a `fallback` callback that produces no value (one that
+    throws) compiles (the 2026-12-20 amendment below).
+
+## Amendments
+
+### 2026-12-20 — The open Box questions, settled (#223)
+
+Earlier tickets left eight questions to the Box implementation (#89),
+which the controller split into one merge request per part: this
+amendment (#223), then the Maybe Box (#224), the Result Box (#225), the
+`Fn` and `Call` Boxes (#226), and the wiring and release (#227). The
+owner made the decisions below through the question tool. The pinned
+surface on main (`src/*/box.ts`, their `.test-d.ts` pins and
+`src/result/nullish-success.test-d.ts`) matches them; no runtime code
+changes here.
+
+**`Result.box` promises exactness for a `Result` only** (from #88 and
+#93, ADR 0001's 2026-11-14 and 2026-11-15 amendments). The docblock's
+older promise, that a raw value "degrades to exactly `from`'s
+behaviour", is dropped: since #88 it held only for some values. A raw
+value is not refused as such (the markers are optional); one that
+compiles is held as a `Result` of itself with an `Error` arm (a bare
+concrete `Error` keeps its own subclass in the Failure arm):
+`Result.box(rawUser)` and `Result.from(rawUser)` both hold
+`Result<BoxUser, Error>`, and both hold `Result<void, Error>` for a
+`void` value, but `Result.box(5)` holds `Result<5, Error>` where
+`Result.from(5)` holds `Result<number, never>`, and `Result.box(null)`
+holds `Result<null, Error>`. An `unknown` value and a union of
+primitives such as `string | number` do not compile through `box`
+(TS2769), where `Result.from` takes both. Each
+of these is pinned. The docblock steers a raw value at `from`. The rejected
+alternative, giving `box` `from`'s splitting overload, would have cost
+a third overload and risked `box`'s exactness on some Results.
+
+**`Result.failure` defaults `T = never`**, as `result/failure` does
+since #88, where it kept `unknown` before. The parity rule (a member's
+return type is its counterpart's, or a narrowing of it) required it:
+`Failure<unknown, E>` is wider than `Failure<never, E>`. Measured while
+deciding: a Box holding only a `Failure` cannot recover to a value
+through `orElse` or `fallback` whatever `T` is, because the Box reads
+the value type from the Success arm and there is none: `orElse` takes
+`never`, and `fallback` takes only a callback that produces no value
+(`fallback((err) => { throw err })` compiles, `fallback(() => 0)` does
+not). `Result.failure<Invalid, number>(e).orElse(0)` failed under the
+`unknown` default too. So the
+change costs nothing the old default did not; recovery from a
+Failure-only Box goes through `mapError`, which returns a whole `Result`.
+Recorded as wart 11.
+
+**`Result.success` takes a Box-worded guard, `NotPossiblyAnErrorBox`.**
+It refuses what `result/success`'s `NotPossiblyAnError` refuses (a value
+whose type may be an `Error`: `unknown`, `object`, an `Error`, a union
+with an `Error` member), with the message `This value may be an Error —
+box it with Result.from(), not Result.success()`. It is defined over
+`NotPossiblyAnError`, so the two judge an instantiated value type alike,
+and it inherits that guard's known limits (ADR 0001's 2026-11-14
+amendment): an object type only an `Error` subclass fits passes (a
+`load(): { id: string }` that returns an `ErrorWithId`), as do `void`
+(from a `() => void`), `any`, and an explicit type argument, which is
+judged instead of the value. The two guards are distinct constraints,
+so a generic wrapper constrained by `NotPossiblyAnError` cannot forward
+its `T` to `Result.success` unchanged. It is exported from `/result/box`
+as a worded guard, its message pinned on the alias and its wiring pinned
+on `Result.success`'s signature. `success` and `failure` restate
+`NoInfer` on their phantoms, as the free functions do. Reusing
+`NotPossiblyAnError` as is, whose message names `result()`, and keeping
+`success` unguarded were the alternatives declined.
+
+**A narrowed `Success` widening back through `Result.box` is a known
+wart** (from #93). With `r: Result<number | undefined, Invalid>`, after
+`isSuccess(r) && r !== undefined`, `Result.box(r).unbox()` is
+`Result<number | undefined, Invalid>`, because the Success arm's alias
+keeps the whole `T`; the free `mapError` widens the same way, and the
+structural fixes #93 measured broke more than they fixed. Four
+workarounds are pinned beside the wart in `nullish-success.test-d.ts`.
+Three give `Result<number, Invalid>`: rebind to a declared
+`Result<number, Invalid>`, `map((n: number) => n, r)` first, or name the
+type arguments (`Result.box<number, Invalid>(r)`). The fourth boxes the
+whole `Result` and drops the `undefined` in an `andThen` link, which
+turns a missing Success into a `Failure` of the link's own error, so
+with a link error `Other` it gives `Result<number, Invalid | Other>`.
+Recorded as wart 10. A Box-only
+overload that re-reads a narrowed arm was declined.
+
+**The curried `act` overload must take a `Result` of a `Maybe`** (from
+#93). `act(fn)` with a callback over `Result<Maybe<number>, Invalid>`,
+applied to a value of that type, fails with TS2345. The first call binds
+`A` to the callback's parameter type; only the returned function has `T`
+and `E`, and applying it infers `number` and `Error` from the value, so
+its parameter is `Result<number, Error> & Result<Maybe<number>,
+Invalid>`, which excludes `undefined`. Applying it with explicit
+`<number | undefined, Invalid>` compiles. It compiled on 0.4.0. The Result Box implementation (#225) reworks the overload so
+that case compiles and `act` of such a callback applied to a
+`Maybe<number>` keeps compiling, and turns the `@ts-expect-error` pin in
+`nullish-success.test-d.ts` into a compiling one.
+
+**The Result Box mirrors fan-in: `Result.collect` and `Result.attempt`
+are static ways in** (from #59, ADR 0001's 2026-11-15 fan-in
+amendment). Each restates its `/result` counterpart's signatures and
+holds what that function returns, so `Result.collect({ … }).map(…)` and
+`Result.attempt((take) => …)` chain on; the `.test-d.ts` pins hold
+them at parity, refusals included. They are clause 1 statics, since
+each returns a Box, and they never curry. The full-parity rule (every
+helper reachable as some member) decided it, though no consumer chains
+today; `collect` alone and neither were declined. `collect`'s `build`
+constraint `NotOnlyAnError` moved from `src/result/index.ts` to the
+module-private `src/result/internal.ts`, with `IsAny`, so the class can
+restate it.
+
+Both statics inherit the limits of their `/result` counterparts, pinned
+so the Result Box keeps parity knowingly. Each comes from a type that an
+`Error` subclass fits structurally (`object`, `void`, an object type
+such as `{ id: number }`), the edge ADR 0001's 2026-11-14 amendment
+records for `success`; in each the type misplaces a `Failure` that is
+still a `Failure` at run time. A `build` typed to return such a type can
+hide a `Failure` outside the declared error arm: with `count: Result<number, Invalid>`, `Result.collect({ count },
+(): object => new RangeError())` holds `Result<object, Invalid>`, while
+the RangeError comes back at run time. And a part handed to `take` whose
+type an `Error` fits does the same in `attempt`: with `getPart():
+object` returning a RangeError, `Result.attempt((take: Take<Invalid>)
+=> { take(getPart()); return 1 })` holds `Result<number, Invalid>`, as
+the free `Take` docblock records. With `load(): { id: number }`
+returning an `Error` subclass `Other`, three more: an `attempt` body
+that returns it without calling `take`
+(`Result.attempt((_: Take<Invalid>) => load())` holds `Result<{ id:
+number }, Invalid>`), and a `collect` part or parts object of that type
+with no `build` (`Result.collect({ part: load() })` and
+`Result.collect(load())` hold a `Success` with no error arm); the free
+functions return the `Other` as a `Failure` in each. With a `build`, the
+whole parts object loses the `Failure` at run time too: `build`
+receives the `Other` as its parts, so `Result.collect(load(), (p) => ({
+got: Object.keys(p) }))` holds `Success<{ got: string[] }, never>` and,
+as the free `collect` does, returns a `Success`. The kinds differ by
+place: `take` accepts an `object` or `void` part but refuses `{ id:
+number }`, while a body may return `void` or `{ id: number }` but not
+`object`. Both docblocks say so in usage terms. Changing any of these is a change to `/result` and
+the Box together, and goes to #229 for `collect`'s `build`.
+
+**`/best-effort` gets no Box** (from #65 and #117, ADR 0006). The Box
+classes stay four, with the hard stop at `Call`. A Best Effort is
+already a value-last, curryable module whose chaining style is `pipe()`;
+no consumer chains one. A later effort may add a Box if a consumer asks;
+none is planned.
+
+**The static `Maybe.fromResult` checks for an `Error` with the
+module-private `internal/is-error` guard** (from the review of #105), as
+the bridge `maybe/fromResult` and `result/isSuccess` do: `Error.prototype`
+on the prototype chain by `isPrototypeOf`, never `instanceof`, so no
+`Symbol.hasInstance` hook is consulted, and false on a value whose chain
+walk throws. The static and the bridge therefore answer alike on every
+input. The guard checks the `Error.prototype` its own module captured,
+so an `Error` from another realm, or a value whose prototype walk
+throws, counts as a value (a `Just`) even where the type puts it in the
+error arm. The guard imports neither `/maybe` nor `/result`, so the
+no-runtime-cycle convention under "No cross-Box members" holds. An
+inlined `instanceof Error` was declined.
+
+What the parts inherit: the Maybe Box (#224) implements
+`Maybe.fromResult` over `internal/is-error`; the Result Box (#225)
+implements `success`, `failure`, `box`, `collect` and `attempt` as
+pinned, and the curried `act` fix above. Not an owner decision but a
+consequence of delegating: where the Result Box's guards, asserts and
+statics delegate to `/result`, they inherit its existing contracts,
+`internal/is-error` and its realm boundary included, and `collect` and
+`attempt` inherit the limits above at today's parity, the whole parts
+object handed to `collect` with a `build` included; the joint fix of
+the free `collect` and the Box for a wide `build` is #229's, not
+#225's. Neither part changes a pinned
+signature without an amendment. The Boxes stay
+out of the `exports` map and the root entry until the wiring (#227).

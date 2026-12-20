@@ -6,7 +6,14 @@ import type { CurryableMapper, Mapper } from '../fn/index.js'
 /* The phantom-handle symbols and their readers live in ./internal.ts — a
    module deliberately absent from the exports map — so `/result/box` can
    restate member types with them without them becoming public API. */
-import type { _value, _error, ValueOf, ErrorOf } from './internal.js'
+import type {
+  _value,
+  _error,
+  ValueOf,
+  ErrorOf,
+  IsAny,
+  NotOnlyAnError,
+} from './internal.js'
 
 /* Captured when the module loads: the function-inspection intrinsics that
    `isClassLike` and `isUsableClass` call. `regExpExec` is
@@ -1218,27 +1225,6 @@ type HasErrorShapedArm<P> = [
 ] extends [never]
   ? false
   : true
-
-/* Rejects a `build` that always returns an `Error`, with `map`'s message.
-   `never` (a `build` that always throws) and `any` are not rejected, and
-   neither is a type parameter whose constraint is no `Error`. */
-type NotOnlyAnError<R> =
-  IsOnlyAnError<R> extends true
-    ? 'A Success can never be an Error — see docs/adr/0001-unboxed-maybe-and-result.md'
-    : unknown
-
-type IsOnlyAnError<R> = [R] extends [never]
-  ? false
-  : IsAny<R> extends true
-    ? false
-    : [R] extends [Error]
-      ? true
-      : false
-
-/* Whether `T` is `any`: only `any` makes a distributive conditional take
-   both branches. Written without `T` in an intersection, which a type
-   parameter's constraint on itself may not hold. */
-type IsAny<T> = boolean extends (T extends never ? true : false) ? true : false
 
 /* Called through local bindings, so they are the functions captured when
    the module loads: replacing one afterwards changes nothing here. The

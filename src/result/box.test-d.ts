@@ -1,12 +1,22 @@
 import { describe, expectTypeOf, it } from 'vitest'
 import { Result } from './box.js'
-import { assertSuccess, map as mapResult, result, success } from './index.js'
+import type { NotPossiblyAnErrorBox } from './box.js'
+import {
+  assertSuccess,
+  attempt,
+  collect,
+  failure,
+  map as mapResult,
+  result,
+  success,
+} from './index.js'
 import type {
   ErrorArmOf,
   Failure,
   NotAResult,
   Result as ResultIndex,
   Success,
+  Take,
 } from './index.js'
 import { pipe } from '../fn/index.js'
 
@@ -41,6 +51,19 @@ declare const UserFactory: {
   from(dto: { id: unknown }): ResultIndex<BoxUser, InvalidUser>
 }
 declare const rawUser: BoxUser
+declare const id: ResultIndex<string, Err<1>>
+declare const count: ResultIndex<number, Err<2>>
+declare function getPart(): object
+declare class Other extends Error {
+  readonly id: number
+}
+declare function load(): { id: number }
+declare const primitiveUnion: string | number
+declare const booleanInput: boolean
+declare const other: Other
+declare const voidReturning: () => void
+declare const unknownInput: unknown
+declare const voidInput: void
 
 const full = Result.from<number, Err<1> | Err<2>>(0)
 const queried = Result.from<number, Err<1>>(0)
@@ -77,10 +100,99 @@ describe('ways in', () => {
     ).toEqualTypeOf<ResultIndex<number, Err<1> | Err<2>>>()
   })
 
-  it('failure mirrors its counterpart: error-first, phantom T defaulted', () => {
-    expectTypeOf(Result.failure(userError).unbox()).toEqualTypeOf<
-      Failure<unknown, Err<1>>
+  it('success refuses a value that may be an Error, as result/success does, naming Result.from', () => {
+    // @ts-expect-error — unknown may be an Error
+    Result.success(0 as unknown)
+    // @ts-expect-error — an Error is never a Success
+    Result.success(userError)
+    // @ts-expect-error — a union with an Error member may be one
+    Result.success(numberOrError)
+    // @ts-expect-error — a plain Error fits object
+    Result.success({} as object)
+    // @ts-expect-error — an Error beside undefined may be one
+    Result.success(userError as Err<1> | undefined)
+    expectTypeOf(Result.success(rawUser).unbox()).toEqualTypeOf<
+      Success<BoxUser, never>
     >()
+  })
+
+  it("success is wired to the Box-worded guard, not result/success's", () => {
+    type Wired = <T extends NotPossiblyAnErrorBox<T>, E extends Error = never>(
+      value: T,
+    ) => ReturnType<typeof Result.success<T, E>>
+    // eslint-disable-next-line @typescript-eslint/unbound-method -- the static's type is compared, never called
+    expectTypeOf(Result.success).toEqualTypeOf<Wired>()
+  })
+
+  it('a contextual type does not reach the phantoms: success and failure restate NoInfer', () => {
+    const seeded = Result.success(0) satisfies ReturnType<
+      typeof Result.success<number, Err<1>>
+    >
+    expectTypeOf(seeded.unbox()).toEqualTypeOf<Success<number, never>>()
+    const failed = Result.failure(userError) satisfies ReturnType<
+      typeof Result.failure<Err<1>, number>
+    >
+    expectTypeOf(failed.unbox()).toEqualTypeOf<Failure<never, Err<1>>>()
+  })
+
+  it("success shares result/success's documented exceptions (inherited limits)", () => {
+    const fromVoid = success(voidReturning())
+    void fromVoid
+    expectTypeOf(Result.success(voidReturning()).unbox()).toEqualTypeOf<
+      typeof fromVoid
+    >()
+    const widened = success<{ id: number }>(new Other())
+    void widened
+    expectTypeOf(
+      Result.success<{ id: number }>(new Other()).unbox(),
+    ).toEqualTypeOf<typeof widened>()
+    // any passes, the documented exception, and stays any as in success
+    expectTypeOf(success(JSON.parse('0'))).toBeAny()
+    expectTypeOf(Result.success(JSON.parse('0')).unbox()).toBeAny()
+  })
+
+  it("NotPossiblyAnErrorBox's wording is pinned, and it passes what success passes", () => {
+    expectTypeOf<
+      NotPossiblyAnErrorBox<unknown>
+    >().toEqualTypeOf<'This value may be an Error — box it with Result.from(), not Result.success()'>()
+    expectTypeOf<
+      NotPossiblyAnErrorBox<number | Err<1>>
+    >().toEqualTypeOf<'This value may be an Error — box it with Result.from(), not Result.success()'>()
+    expectTypeOf<NotPossiblyAnErrorBox<number>>().toEqualTypeOf<unknown>()
+    expectTypeOf<NotPossiblyAnErrorBox<BoxUser>>().toEqualTypeOf<unknown>()
+  })
+
+  it('failure mirrors its counterpart: error-first, phantom T defaulting to never', () => {
+    const failureParity = failure(userError)
+    void failureParity
+    expectTypeOf(Result.failure(userError).unbox()).toEqualTypeOf<
+      typeof failureParity
+    >()
+    expectTypeOf(Result.failure(userError).unbox()).toEqualTypeOf<
+      Failure<never, Err<1>>
+    >()
+    expectTypeOf(
+      Result.failure<Err<1>, number>(userError).unbox(),
+    ).toEqualTypeOf<Failure<number, Err<1>>>()
+  })
+
+  it('a Failure-only Box cannot recover to a value, whatever T is (known wart)', () => {
+    // @ts-expect-error — orElse takes never: the Box holds no Success arm
+    Result.failure(userError).orElse(0)
+    // @ts-expect-error — naming T does not help: the value type is read from the Success arm
+    Result.failure<Err<1>, number>(userError).orElse(0)
+    // @ts-expect-error — fallback cannot produce a value either
+    Result.failure<Err<1>, number>(userError).fallback(() => 0)
+    // A fallback that throws compiles: it produces no value.
+    Result.failure<Err<1>, number>(userError).fallback((err) => {
+      throw err
+    })
+    // Recovery goes through mapError, which returns a whole Result.
+    expectTypeOf(
+      Result.failure<Err<1>, number>(userError)
+        .mapError(() => success(0))
+        .unbox(),
+    ).toEqualTypeOf<Success<0, never>>()
   })
 
   it('fromMaybe is the inlined crossing, applied form only — statics never curry', () => {
@@ -127,14 +239,15 @@ describe('box: the way in for a Result in hand (#51)', () => {
     >()
   })
 
-  it("a raw object or primitive cannot be rejected; an object takes from's result, a primitive does not", () => {
+  it("exactness is promised for a Result only: a raw value is held as a Result of itself with a plain Error arm, which is from's result for an object and not for a primitive", () => {
     expectTypeOf(Result.box(rawUser).unbox()).toEqualTypeOf<
       ResultIndex<BoxUser, Error>
     >()
     expectTypeOf(Result.from(rawUser).unbox()).toEqualTypeOf<
       ResultIndex<BoxUser, Error>
     >()
-    // A primitive keeps Error through box where from drops it (#89).
+    // A primitive keeps Error through box where from drops it
+    // (docs/adr/0005-box-classes.md, the 2026-12-20 amendment).
     expectTypeOf(Result.box(5).unbox()).toEqualTypeOf<ResultIndex<5, Error>>()
     expectTypeOf(Result.from(5).unbox()).toEqualTypeOf<
       ResultIndex<number, never>
@@ -147,12 +260,232 @@ describe('box: the way in for a Result in hand (#51)', () => {
     expectTypeOf(Result.box(undefined).unbox()).toEqualTypeOf<
       ResultIndex<undefined, Error>
     >()
+    // void is held as from holds it; an unknown value does not compile
+    // through box, where from holds Result<unknown, Error>.
+    expectTypeOf(Result.box(voidInput).unbox()).toEqualTypeOf<
+      ResultIndex<void, Error>
+    >()
+    expectTypeOf(Result.from(voidInput).unbox()).toEqualTypeOf<
+      ResultIndex<void, Error>
+    >()
+    // @ts-expect-error — no overload takes an unknown value
+    Result.box(unknownInput)
+    // @ts-expect-error — nor some unions of primitives, which from takes
+    Result.box(primitiveUnion)
+    // …while others compile, held like a primitive
+    expectTypeOf(Result.box(booleanInput).unbox()).toEqualTypeOf<
+      ResultIndex<boolean, Error>
+    >()
+    // A concrete Error subclass keeps its own subclass in the Failure arm,
+    // where from holds it with a never value type.
+    expectTypeOf(Result.box(other).unbox()).toEqualTypeOf<
+      Failure<Other, Other>
+    >()
+    expectTypeOf(Result.from(other).unbox()).toEqualTypeOf<
+      Failure<never, Other>
+    >()
+    expectTypeOf(Result.from(primitiveUnion).unbox()).toEqualTypeOf<
+      ResultIndex<string | number, never>
+    >()
+    expectTypeOf(Result.from(unknownInput).unbox()).toEqualTypeOf<
+      ResultIndex<unknown, Error>
+    >()
   })
 
   it('the poison overload catches a Box handed back in — soft, like the guard statics', () => {
     expectTypeOf(
       Result.box(Result.box(UserFactory.from({ id: 'u1' }))),
     ).toEqualTypeOf<never>()
+  })
+})
+
+describe('fan-in: collect and attempt are static ways in, at parity with /result', () => {
+  it('collect over an object of parts holds what result/collect returns', () => {
+    const collectParity = collect({ id, count })
+    void collectParity
+    expectTypeOf(Result.collect({ id, count }).unbox()).toEqualTypeOf<
+      typeof collectParity
+    >()
+    expectTypeOf(Result.collect({ id, count }).unbox()).toEqualTypeOf<
+      ResultIndex<
+        { readonly id: string; readonly count: number },
+        Err<1> | Err<2>
+      >
+    >()
+  })
+
+  it('collect over a tuple, and with build, holds what result/collect returns', () => {
+    const tupleParity = collect([id, count])
+    void tupleParity
+    expectTypeOf(Result.collect([id, count]).unbox()).toEqualTypeOf<
+      typeof tupleParity
+    >()
+    const buildParity = collect({ id, count }, (p) => step(3)(p.count))
+    void buildParity
+    expectTypeOf(
+      Result.collect({ id, count }, (p) => step(3)(p.count)).unbox(),
+    ).toEqualTypeOf<typeof buildParity>()
+  })
+
+  it('…and chains on from the collected parts', () => {
+    expectTypeOf(
+      Result.collect({ id, count })
+        .map((p) => p.count + 1)
+        .unbox(),
+    ).toEqualTypeOf<ResultIndex<number, Err<1> | Err<2>>>()
+  })
+
+  it('collect with a tuple and a build holds what result/collect returns', () => {
+    const parity = collect([id, count], ([i, n]) => i.length + n)
+    void parity
+    expectTypeOf(
+      Result.collect([id, count], ([i, n]) => i.length + n).unbox(),
+    ).toEqualTypeOf<typeof parity>()
+    expectTypeOf(
+      Result.collect([id, count], ([i, n]) => i.length + n).unbox(),
+    ).toEqualTypeOf<ResultIndex<number, Err<1> | Err<2>>>()
+  })
+
+  it('collect refuses what result/collect refuses, each guard on its own', () => {
+    // @ts-expect-error — a Promise part is refused, as by result/collect
+    Result.collect({ id, later: Promise.resolve(1) })
+    // @ts-expect-error — PartsGuard: a thenable part is refused with a build too
+    Result.collect({ id, later: { then() {} } }, () => 1)
+    // @ts-expect-error — NotAPromise: a build that returns a Promise is refused
+    Result.collect({ id }, async (p) => p.id)
+    // @ts-expect-error — NotAGenerator: a generator build is refused
+    Result.collect({ id }, function* () {
+      yield 1
+    })
+    // @ts-expect-error — NotOnlyAnError: a build that always returns an Error is refused
+    Result.collect({ id }, () => new RangeError())
+  })
+
+  it('error-shaped parts are refused without a build and compile with one', () => {
+    // @ts-expect-error — CollectGuard: the unboxed parts would fit Error
+    Result.collect({ name: id, message: id })
+    const built = collect({ name: id, message: id }, (p) => p.name)
+    void built
+    expectTypeOf(
+      Result.collect({ name: id, message: id }, (p) => p.name).unbox(),
+    ).toEqualTypeOf<typeof built>()
+    expectTypeOf(
+      Result.collect({ name: id, message: id }, (p) => p.name).unbox(),
+    ).toEqualTypeOf<ResultIndex<string, Err<1>>>()
+  })
+
+  it('a build typed to return a wide type puts a Failure in the value arm, as result/collect does (inherited limit)', () => {
+    const wide = collect({ count }, (): object => new RangeError())
+    void wide
+    expectTypeOf(
+      Result.collect({ count }, (): object => new RangeError()).unbox(),
+    ).toEqualTypeOf<typeof wide>()
+    expectTypeOf(
+      Result.collect({ count }, (): object => new RangeError()).unbox(),
+    ).toEqualTypeOf<ResultIndex<object, Err<2>>>()
+  })
+
+  it('attempt holds what result/attempt returns', () => {
+    const attemptParity = attempt((take: Take<Err<1>>) => take(id).length)
+    void attemptParity
+    expectTypeOf(
+      Result.attempt((take: Take<Err<1>>) => take(id).length).unbox(),
+    ).toEqualTypeOf<typeof attemptParity>()
+    expectTypeOf(
+      Result.attempt((take: Take<Err<1>>) => take(id).length).unbox(),
+    ).toEqualTypeOf<ResultIndex<number, Err<1>>>()
+  })
+
+  it('a part or parts object typed to fit an Error subclass puts a Failure in the value arm, as result/collect does (inherited limit)', () => {
+    const part = collect({ part: load() })
+    void part
+    expectTypeOf(Result.collect({ part: load() }).unbox()).toEqualTypeOf<
+      typeof part
+    >()
+    expectTypeOf(Result.collect({ part: load() }).unbox()).toEqualTypeOf<
+      Success<{ readonly part: { id: number } }, never>
+    >()
+    const whole = collect(load())
+    void whole
+    expectTypeOf(Result.collect(load()).unbox()).toEqualTypeOf<typeof whole>()
+  })
+
+  it('a parts object typed to fit an Error subclass reaches build, as with result/collect (inherited limit)', () => {
+    const built = collect(load(), (p) => ({ got: Object.keys(p) }))
+    void built
+    expectTypeOf(
+      Result.collect(load(), (p) => ({ got: Object.keys(p) })).unbox(),
+    ).toEqualTypeOf<typeof built>()
+    expectTypeOf(
+      Result.collect(load(), (p) => ({ got: Object.keys(p) })).unbox(),
+    ).toEqualTypeOf<Success<{ got: string[] }, never>>()
+  })
+
+  it('a body returning a type an Error subclass fits puts a Failure in the value arm, as result/attempt does (inherited limit)', () => {
+    const direct = attempt((_: Take<Err<1>>) => load())
+    void direct
+    expectTypeOf(
+      Result.attempt((_: Take<Err<1>>) => load()).unbox(),
+    ).toEqualTypeOf<typeof direct>()
+    expectTypeOf(
+      Result.attempt((_: Take<Err<1>>) => load()).unbox(),
+    ).toEqualTypeOf<ResultIndex<{ id: number }, Err<1>>>()
+    // A void body passes the body guard too, as with result/attempt.
+    const voidBody = attempt((_: Take<Err<1>>) => voidReturning())
+    void voidBody
+    expectTypeOf(
+      Result.attempt((_: Take<Err<1>>) => voidReturning()).unbox(),
+    ).toEqualTypeOf<typeof voidBody>()
+    expectTypeOf(
+      Result.attempt((_: Take<Err<1>>) => voidReturning()).unbox(),
+    ).toEqualTypeOf<ResultIndex<void, Err<1>>>()
+  })
+
+  it("the contextual take refuses a part whose error is outside the attempt's E", () => {
+    Result.attempt<number, Err<1>>((take) => {
+      take(id)
+      // @ts-expect-error — Err<2> is not Err<1>
+      take(count)
+      return 1
+    })
+  })
+
+  it('attempt with an unannotated take holds the default Error arm', () => {
+    expectTypeOf(
+      Result.attempt((take) => take(count) + 1).unbox(),
+    ).toEqualTypeOf<ResultIndex<number, Error>>()
+  })
+
+  it('attempt refuses what result/attempt refuses', () => {
+    // @ts-expect-error — the body must return a plain value at once
+    Result.attempt(async () => 1)
+    // @ts-expect-error — a generator body is refused
+    Result.attempt(function* () {
+      yield 1
+      return 1
+    })
+    // @ts-expect-error — a body that returns an Error is refused
+    Result.attempt(() => new RangeError())
+  })
+
+  it('a part typed object hides a Failure outside E, as with result/attempt (inherited limit)', () => {
+    const hidden = attempt((take: Take<Err<1>>) => {
+      take(getPart())
+      return 1
+    })
+    void hidden
+    expectTypeOf(
+      Result.attempt((take: Take<Err<1>>) => {
+        take(getPart())
+        return 1
+      }).unbox(),
+    ).toEqualTypeOf<typeof hidden>()
+    expectTypeOf(
+      Result.attempt((take: Take<Err<1>>) => {
+        take(getPart())
+        return 1
+      }).unbox(),
+    ).toEqualTypeOf<ResultIndex<number, Err<1>>>()
   })
 })
 

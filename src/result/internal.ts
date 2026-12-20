@@ -54,3 +54,26 @@ export type ErrorOf<R> =
         : S
       : never
     : never
+
+/* Rejects a `build` that always returns an `Error`, with `map`'s message.
+   `never` (a `build` that always throws) and `any` are not rejected, and
+   neither is a type parameter whose constraint is no `Error`. */
+export type NotOnlyAnError<R> =
+  IsOnlyAnError<R> extends true
+    ? 'A Success can never be an Error — see docs/adr/0001-unboxed-maybe-and-result.md'
+    : unknown
+
+type IsOnlyAnError<R> = [R] extends [never]
+  ? false
+  : IsAny<R> extends true
+    ? false
+    : [R] extends [Error]
+      ? true
+      : false
+
+/* Whether `T` is `any`: only `any` makes a distributive conditional take
+   both branches. Written without `T` in an intersection, which a type
+   parameter's constraint on itself may not hold. */
+export type IsAny<T> = boolean extends (T extends never ? true : false)
+  ? true
+  : false

@@ -166,8 +166,11 @@ held across an `await`; everything stored or passed stays unboxed.
 
 There are four Box classes — `Maybe`, `Result`, `Fn`, `Call` — one per
 module, each at its module's `/box` subpath and re-exported from the
-root. Lowercase is the functional namespace; capitalised is the Box
-class in value position and the module's unboxed type in type position.
+root; a Best Effort has none. Lowercase is the functional namespace;
+capitalised is the Box class in value position and the module's unboxed
+type in type position. The Result Box also enters through fan-in:
+`Result.collect` and `Result.attempt` box what **Collect** and
+**Attempt** return.
 
 _Boxed_ describes an encoding that allocates a runtime object; a _Box_
 is this transient object. A State is boxed but is not a Box — a State is
