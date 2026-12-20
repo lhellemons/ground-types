@@ -254,17 +254,20 @@ later is required.
   `.then((x) => result(x))`.
 - **Breaking:** exported, unannotated generic code that chains `result` can get
   no declaration file (TS7056, only with `declaration` on, `--noEmit`
-  included). Where the limit falls depends on the shape and the input. For a plain type parameter it is
-  four `.then` steps, such as
+  included). Where the limit falls depends on the shape and the input. For a
+  plain type parameter it is four `.then` steps, such as
   `<T>(p: Promise<T>) => p.then(result).then((x) => result(x)).then((x) => result(x)).then((x) => result(x))`,
   or five `.map` steps or nested calls; wider inputs, such as a union of type
-  parameters or a `Result`, reach it sooner, and declarations grow large before
-  it. Against 0.4.0, four `.map` steps on `Result<T>[]` lose a declaration that
-  0.4.0 emitted; four on a union such as `(T | U | V | W)[]` lose none, since
+  parameters or a `Result`, can reach it sooner, and declarations grow large
+  before it. Against 0.4.0, four `.map` steps on `Result<T>[]` lose a declaration
+  that 0.4.0 emitted; four on a union such as `(T | U | V | W)[]` lose none, since
   0.4.0 could not emit that one either (TS4023). Name the type argument
   on every step (`p.then(result<unknown>).then(result<unknown>)`,
   `result<unknown>(result<unknown>(x))`), which holds at any length and widens
-  the value arm to `unknown` and the error arm to `Error`. Naming only the
+  the value arm to `unknown` and the error arm to `Error`. If the input can
+  contain `null`, `undefined` or `void`, include those types explicitly in the
+  return type. As described above, `result<unknown>` can return a nullish
+  value that its declared type cannot represent. Naming only the
   first step's reaches two steps further for a plain type parameter (five
   `.then` steps, six `.map` steps or nested calls), and no more. Annotating the
   return type (`Promise<Result<Exclude<T, Error>, Error>>`) helps a plain type
