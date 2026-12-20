@@ -81,9 +81,9 @@ class MaybeBox<R> {
 
   /**
    * Boxes a `Result`, discarding the error — the counterpart of
-   * `maybe/fromResult`. The runtime check is inlined, keeping the Box
-   * modules free of a runtime maybe/result cycle
-   * (docs/adr/0001-unboxed-maybe-and-result.md).
+   * `maybe/fromResult`, with the same `Error` check: the module-private
+   * `internal/is-error` guard, which imports neither `/maybe` nor
+   * `/result` (docs/adr/0005-box-classes.md).
    */
   static fromResult<T, E extends Error = Error>(
     value: Result<T, E>,

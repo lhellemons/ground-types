@@ -54,7 +54,8 @@ binds `T` at the call and `E` at application, where `/result`'s
 diagnose)` binds `T`, `E` and `D` at the call, so `recoverWith(0, (e) =>
 e.code)(r)` over a `Result<number, Coded>` does not compile standalone,
 with `code` not on `Error` (probe "recover and recoverWith"). Whether
-the module gets a Box is #89's question (ADR-0005). Its surface:
+the module gets a Box is #89's question (ADR-0005; **Update, 2026-12-20:**
+it gets none, by ADR-0005's 2026-12-20 amendment, #223). Its surface:
 
 - `bestEffort(value, diagnostics = [])`: the constructor. `D` defaults
   to `never`, so `bestEffort(1)` is `BestEffort<number, never>` and is

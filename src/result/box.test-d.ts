@@ -1,12 +1,22 @@
 import { describe, expectTypeOf, it } from 'vitest'
 import { Result } from './box.js'
-import { assertSuccess, map as mapResult, result, success } from './index.js'
+import type { NotPossiblyAnErrorBox } from './box.js'
+import {
+  assertSuccess,
+  attempt,
+  collect,
+  failure,
+  map as mapResult,
+  result,
+  success,
+} from './index.js'
 import type {
   ErrorArmOf,
   Failure,
   NotAResult,
   Result as ResultIndex,
   Success,
+  Take,
 } from './index.js'
 import { pipe } from '../fn/index.js'
 
@@ -41,6 +51,8 @@ declare const UserFactory: {
   from(dto: { id: unknown }): ResultIndex<BoxUser, InvalidUser>
 }
 declare const rawUser: BoxUser
+declare const id: ResultIndex<string, Err<1>>
+declare const count: ResultIndex<number, Err<2>>
 
 const full = Result.from<number, Err<1> | Err<2>>(0)
 const queried = Result.from<number, Err<1>>(0)
@@ -77,10 +89,56 @@ describe('ways in', () => {
     ).toEqualTypeOf<ResultIndex<number, Err<1> | Err<2>>>()
   })
 
-  it('failure mirrors its counterpart: error-first, phantom T defaulted', () => {
-    expectTypeOf(Result.failure(userError).unbox()).toEqualTypeOf<
-      Failure<unknown, Err<1>>
+  it('success refuses a value that may be an Error, as result/success does, naming Result.from', () => {
+    // @ts-expect-error — unknown may be an Error
+    Result.success(0 as unknown)
+    // @ts-expect-error — an Error is never a Success
+    Result.success(userError)
+    // @ts-expect-error — a union with an Error member may be one
+    Result.success(numberOrError)
+    // @ts-expect-error — a plain Error fits object
+    Result.success({} as object)
+    expectTypeOf(Result.success(rawUser).unbox()).toEqualTypeOf<
+      Success<BoxUser, never>
     >()
+  })
+
+  it("NotPossiblyAnErrorBox's wording is pinned, and it passes what success passes", () => {
+    expectTypeOf<
+      NotPossiblyAnErrorBox<unknown>
+    >().toEqualTypeOf<'This value may be an Error — box it with Result.from(), not Result.success()'>()
+    expectTypeOf<
+      NotPossiblyAnErrorBox<number | Err<1>>
+    >().toEqualTypeOf<'This value may be an Error — box it with Result.from(), not Result.success()'>()
+    expectTypeOf<NotPossiblyAnErrorBox<number>>().toEqualTypeOf<unknown>()
+    expectTypeOf<NotPossiblyAnErrorBox<BoxUser>>().toEqualTypeOf<unknown>()
+  })
+
+  it('failure mirrors its counterpart: error-first, phantom T defaulting to never', () => {
+    const failureParity = failure(userError)
+    void failureParity
+    expectTypeOf(Result.failure(userError).unbox()).toEqualTypeOf<
+      typeof failureParity
+    >()
+    expectTypeOf(Result.failure(userError).unbox()).toEqualTypeOf<
+      Failure<never, Err<1>>
+    >()
+    expectTypeOf(
+      Result.failure<Err<1>, number>(userError).unbox(),
+    ).toEqualTypeOf<Failure<number, Err<1>>>()
+  })
+
+  it('a Failure-only Box has no value type to recover to, whatever T is (known wart)', () => {
+    // @ts-expect-error — orElse takes never: the Box holds no Success arm
+    Result.failure(userError).orElse(0)
+    // @ts-expect-error — naming T does not help: the value type is read from the Success arm
+    Result.failure<Err<1>, number>(userError).orElse(0)
+    // Recovery goes through mapError, which returns a whole Result.
+    expectTypeOf(
+      Result.failure<Err<1>, number>(userError)
+        .mapError(() => success(0))
+        .unbox(),
+    ).toEqualTypeOf<Success<0, never>>()
   })
 
   it('fromMaybe is the inlined crossing, applied form only — statics never curry', () => {
@@ -127,14 +185,15 @@ describe('box: the way in for a Result in hand (#51)', () => {
     >()
   })
 
-  it("a raw object or primitive cannot be rejected; an object takes from's result, a primitive does not", () => {
+  it("exactness is promised for a Result only: a raw value is held as a Result of itself with a plain Error arm, which is from's result for an object and not for a primitive", () => {
     expectTypeOf(Result.box(rawUser).unbox()).toEqualTypeOf<
       ResultIndex<BoxUser, Error>
     >()
     expectTypeOf(Result.from(rawUser).unbox()).toEqualTypeOf<
       ResultIndex<BoxUser, Error>
     >()
-    // A primitive keeps Error through box where from drops it (#89).
+    // A primitive keeps Error through box where from drops it
+    // (docs/adr/0005-box-classes.md, the 2026-12-20 amendment).
     expectTypeOf(Result.box(5).unbox()).toEqualTypeOf<ResultIndex<5, Error>>()
     expectTypeOf(Result.from(5).unbox()).toEqualTypeOf<
       ResultIndex<number, never>
@@ -153,6 +212,66 @@ describe('box: the way in for a Result in hand (#51)', () => {
     expectTypeOf(
       Result.box(Result.box(UserFactory.from({ id: 'u1' }))),
     ).toEqualTypeOf<never>()
+  })
+})
+
+describe('fan-in: collect and attempt are static ways in, at parity with /result', () => {
+  it('collect over an object of parts holds what result/collect returns', () => {
+    const collectParity = collect({ id, count })
+    void collectParity
+    expectTypeOf(Result.collect({ id, count }).unbox()).toEqualTypeOf<
+      typeof collectParity
+    >()
+    expectTypeOf(Result.collect({ id, count }).unbox()).toEqualTypeOf<
+      ResultIndex<
+        { readonly id: string; readonly count: number },
+        Err<1> | Err<2>
+      >
+    >()
+  })
+
+  it('collect over a tuple, and with build, holds what result/collect returns', () => {
+    const tupleParity = collect([id, count])
+    void tupleParity
+    expectTypeOf(Result.collect([id, count]).unbox()).toEqualTypeOf<
+      typeof tupleParity
+    >()
+    const buildParity = collect({ id, count }, (p) => step(3)(p.count))
+    void buildParity
+    expectTypeOf(
+      Result.collect({ id, count }, (p) => step(3)(p.count)).unbox(),
+    ).toEqualTypeOf<typeof buildParity>()
+  })
+
+  it('…and chains on from the collected parts', () => {
+    expectTypeOf(
+      Result.collect({ id, count })
+        .map((p) => p.count + 1)
+        .unbox(),
+    ).toEqualTypeOf<ResultIndex<number, Err<1> | Err<2>>>()
+  })
+
+  it('collect refuses what result/collect refuses', () => {
+    // @ts-expect-error — a Promise part is refused, as by result/collect
+    Result.collect({ id, later: Promise.resolve(1) })
+    // @ts-expect-error — a build that returns a Promise is refused
+    Result.collect({ id }, async (p) => p.id)
+  })
+
+  it('attempt holds what result/attempt returns', () => {
+    const attemptParity = attempt((take: Take<Err<1>>) => take(id).length)
+    void attemptParity
+    expectTypeOf(
+      Result.attempt((take: Take<Err<1>>) => take(id).length).unbox(),
+    ).toEqualTypeOf<typeof attemptParity>()
+    expectTypeOf(
+      Result.attempt((take: Take<Err<1>>) => take(id).length).unbox(),
+    ).toEqualTypeOf<ResultIndex<number, Err<1>>>()
+  })
+
+  it('attempt refuses an async body, as result/attempt does', () => {
+    // @ts-expect-error — the body must return a plain value at once
+    Result.attempt(async () => 1)
   })
 })
 

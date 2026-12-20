@@ -396,7 +396,11 @@ and `src/value-object/index.test-d.ts:24-25`. `Result.failure` keeps `T
 = unknown` where `failure` moves to `T = never`, and `Result.success`
 has no guard (`Result.success(caught)` with `caught: unknown` unboxes
 into `Result<unknown, Invalid>` on the old and the new signatures
-alike); both are for the implementation task and #89.
+alike); both are for the implementation task and #89. **Update,
+2026-12-20:** decided by ADR 0005's 2026-12-20 amendment (#223): `box`
+promises exactness for a `Result` only, `Result.failure` defaults `T =
+never`, and `Result.success` takes the Box-worded guard
+`NotPossiblyAnErrorBox`.
 
 Under these signatures, with no type arguments, all of the following
 compile (each is a probe in `prototypes/57/probe.test-d.ts`): `(n):
@@ -705,7 +709,10 @@ half of the change goes the other way: `act` with a callback over
 `Result<Maybe<number>, Invalid>`, applied to a `Maybe<number>`, failed
 before this amendment and compiles now. `act` is an unexported, unimplemented
 stub, so both are pinned in `nullish-success.test-d.ts` and handed to the act
-and Box work (#89).
+and Box work (#89). **Update, 2026-12-20:** ADR 0005's 2026-12-20
+amendment (#223) hands the curried overload to the Result Box
+implementation (#225), which makes the `Result<Maybe<number>, Invalid>`
+case compile.
 
 Costs, on record. A nullish arm carries no phantom, so `Success<undefined,
 Invalid>` and `Success<undefined, Other>` are the same type, `undefined`;
@@ -810,6 +817,10 @@ Result<number | undefined, E>`, `map((n: number) => n * 2, r)` and
   and `Result<undefined, Error>`, the primitive rule of #89 (a primitive
   keeps `Error` through `box`). That decision stays #89's; the
   docblock on `ResultBox.box` is corrected to say what compiles.
+  **Update, 2026-12-20:** decided by ADR 0005's 2026-12-20 amendment
+  (#223): `box` promises exactness for a `Result` only, and the
+  narrowed-arm widening through `Result.box` is a known Box wart with
+  four pinned workarounds.
 
 A consumer declaration-emit check, `test/declaration-emit/result.test.ts`,
 compiles a file that exports `success(1)`, `success(undefined)`, a function
@@ -967,6 +978,8 @@ Also decided:
 - **The Box statics are #89's.** `Result.collect({ … }).map(…)` and
   `Result.attempt((take) => …)` are candidate static entries on the Result
   Box; whether the Box carries them is decided with its other questions.
+  **Update, 2026-12-20:** it carries both, at parity with `/result`; see
+  ADR 0005's 2026-12-20 amendment (#223).
 
 Implementation is #115: the two functions in `/result`, their docblocks,
 CONTEXT.md entries, the README's module table, the `/result` surface test,
@@ -1060,7 +1073,8 @@ fallback)` turns a Failure into the fallback value with the error
   dropped Link through as a Success), and writes the module's own ADR and
   its CONTEXT.md entries from what it finds; this amendment records the
   rulings, not the shape. Whether the
-  module gets a fifth Box is #89's question. (**Update, 2026-11-17:** the
+  module gets a fifth Box is #89's question (**Update, 2026-12-20:** it
+  gets none; see ADR 0005's 2026-12-20 amendment, #223). (**Update, 2026-11-17:** the
   shape, including the value-last `recover(fallback, result)` and
   `recoverWith`, is recorded in ADR-0006 (#117).)
 - **Accumulation waits for a ticket of its own**, after #115 has shipped

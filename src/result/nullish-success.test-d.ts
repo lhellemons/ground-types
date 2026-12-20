@@ -444,6 +444,28 @@ describe('a Success narrowed out of a Result<number | undefined, E> keeps its un
     }
   })
 
+  it('the Box keeps the widening as a known wart; four workarounds give the narrowed type', () => {
+    if (isSuccess(maybeNumber) && maybeNumber !== undefined) {
+      const declared: Result<number, Invalid> = maybeNumber
+      expectTypeOf(ResultBox.box(declared).unbox()).toEqualTypeOf<
+        Result<number, Invalid>
+      >()
+      expectTypeOf(
+        ResultBox.box(map((n: number) => n, maybeNumber)).unbox(),
+      ).toEqualTypeOf<Result<number, Invalid>>()
+      expectTypeOf(
+        ResultBox.box<number, Invalid>(maybeNumber).unbox(),
+      ).toEqualTypeOf<Result<number, Invalid>>()
+    }
+    expectTypeOf(
+      ResultBox.box(maybeNumber)
+        .andThen((n) =>
+          n === undefined ? ResultBox.failure(new Invalid()).unbox() : n,
+        )
+        .unbox(),
+    ).toEqualTypeOf<Result<number, Invalid>>()
+  })
+
   it('ruling undefined out of the whole Result first leaves the Failure arm at number | undefined', () => {
     if (maybeNumber !== undefined) {
       // @ts-expect-error - the Failure arm still carries number | undefined (regressed)
@@ -474,7 +496,7 @@ describe('a Success narrowed out of a Result<number | undefined, E> keeps its un
 describe('the curried act family, a stub, does not take a Result<Maybe<T>, E> argument', () => {
   it('act with a Result<Maybe<number>, E> callback applies to a Maybe<number> but not to the Result', () => {
     act((_x: Result<Maybe<number>, Invalid>) => 1)(maybe)
-    // @ts-expect-error - T and E infer from the value and the callback's parameter at once; handed to the act and Box work (#89)
+    // @ts-expect-error - T and E infer from the value and the callback's parameter at once; the Result Box implementation (#225) makes this compile (docs/adr/0005-box-classes.md, the 2026-12-20 amendment)
     act((_x: Result<Maybe<number>, Invalid>) => 1)(mn)
   })
 })
