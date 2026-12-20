@@ -54,6 +54,12 @@ declare const rawUser: BoxUser
 declare const id: ResultIndex<string, Err<1>>
 declare const count: ResultIndex<number, Err<2>>
 declare function getPart(): object
+declare class Other extends Error {
+  readonly id: number
+}
+declare function load(): { id: number }
+declare const primitiveUnion: string | number
+declare const voidReturning: () => void
 declare const unknownInput: unknown
 declare const voidInput: void
 
@@ -117,11 +123,29 @@ describe('ways in', () => {
   })
 
   it('a contextual type does not reach the phantoms: success and failure restate NoInfer', () => {
-    const seeded: ReturnType<typeof Result.success<number, Err<1>>> =
-      Result.success(0)
-    const failed: ReturnType<typeof Result.failure<Err<1>, number>> =
-      Result.failure(userError)
-    void [seeded, failed]
+    const seeded = Result.success(0) satisfies ReturnType<
+      typeof Result.success<number, Err<1>>
+    >
+    expectTypeOf(seeded.unbox()).toEqualTypeOf<Success<number, never>>()
+    const failed = Result.failure(userError) satisfies ReturnType<
+      typeof Result.failure<Err<1>, number>
+    >
+    expectTypeOf(failed.unbox()).toEqualTypeOf<Failure<never, Err<1>>>()
+  })
+
+  it("success shares result/success's documented exceptions (inherited limits)", () => {
+    const fromVoid = success(voidReturning())
+    void fromVoid
+    expectTypeOf(Result.success(voidReturning()).unbox()).toEqualTypeOf<
+      typeof fromVoid
+    >()
+    const widened = success<{ id: number }>(new Other())
+    void widened
+    expectTypeOf(
+      Result.success<{ id: number }>(new Other()).unbox(),
+    ).toEqualTypeOf<typeof widened>()
+    // any passes, the documented exception
+    Result.success(JSON.parse('0'))
   })
 
   it("NotPossiblyAnErrorBox's wording is pinned, and it passes what success passes", () => {
@@ -243,6 +267,11 @@ describe('box: the way in for a Result in hand (#51)', () => {
     >()
     // @ts-expect-error — no overload takes an unknown value
     Result.box(unknownInput)
+    // @ts-expect-error — nor a union of primitives, which from takes
+    Result.box(primitiveUnion)
+    expectTypeOf(Result.from(primitiveUnion).unbox()).toEqualTypeOf<
+      ResultIndex<string | number, never>
+    >()
     expectTypeOf(Result.from(unknownInput).unbox()).toEqualTypeOf<
       ResultIndex<unknown, Error>
     >()
@@ -330,7 +359,7 @@ describe('fan-in: collect and attempt are static ways in, at parity with /result
     ).toEqualTypeOf<ResultIndex<string, Err<1>>>()
   })
 
-  it('a build typed to return a wide type holds a Failure as a value, as result/collect does (inherited limit)', () => {
+  it('a build typed to return a wide type puts a Failure in the value arm, as result/collect does (inherited limit)', () => {
     const wide = collect({ count }, (): object => new RangeError())
     void wide
     expectTypeOf(
@@ -350,6 +379,40 @@ describe('fan-in: collect and attempt are static ways in, at parity with /result
     expectTypeOf(
       Result.attempt((take: Take<Err<1>>) => take(id).length).unbox(),
     ).toEqualTypeOf<ResultIndex<number, Err<1>>>()
+  })
+
+  it('a part or parts object typed to fit an Error subclass puts a Failure in the value arm, as result/collect does (inherited limit)', () => {
+    const part = collect({ part: load() })
+    void part
+    expectTypeOf(Result.collect({ part: load() }).unbox()).toEqualTypeOf<
+      typeof part
+    >()
+    expectTypeOf(Result.collect({ part: load() }).unbox()).toEqualTypeOf<
+      Success<{ readonly part: { id: number } }, never>
+    >()
+    const whole = collect(load())
+    void whole
+    expectTypeOf(Result.collect(load()).unbox()).toEqualTypeOf<typeof whole>()
+  })
+
+  it('a body returning a type an Error subclass fits puts a Failure in the value arm, as result/attempt does (inherited limit)', () => {
+    const direct = attempt((_: Take<Err<1>>) => load())
+    void direct
+    expectTypeOf(
+      Result.attempt((_: Take<Err<1>>) => load()).unbox(),
+    ).toEqualTypeOf<typeof direct>()
+    expectTypeOf(
+      Result.attempt((_: Take<Err<1>>) => load()).unbox(),
+    ).toEqualTypeOf<ResultIndex<{ id: number }, Err<1>>>()
+  })
+
+  it("the contextual take refuses a part whose error is outside the attempt's E", () => {
+    Result.attempt<number, Err<1>>((take) => {
+      take(id)
+      // @ts-expect-error — Err<2> is not Err<1>
+      take(count)
+      return 1
+    })
   })
 
   it('attempt with an unannotated take holds the default Error arm', () => {

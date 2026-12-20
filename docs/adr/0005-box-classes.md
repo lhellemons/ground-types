@@ -493,14 +493,16 @@ changes here.
 #93, ADR 0001's 2026-11-14 and 2026-11-15 amendments). The docblock's
 older promise, that a raw value "degrades to exactly `from`'s
 behaviour", is dropped: since #88 it held only for some values. A raw
-value of a known type cannot be refused (the markers are optional), and
-compiles as a `Result` of itself with a plain `Error` arm:
+value is not refused as such (the markers are optional); one that
+compiles is held as a `Result` of itself with an `Error` arm (a bare
+concrete `Error` keeps its own subclass in the Failure arm):
 `Result.box(rawUser)` and `Result.from(rawUser)` both hold
 `Result<BoxUser, Error>`, and both hold `Result<void, Error>` for a
 `void` value, but `Result.box(5)` holds `Result<5, Error>` where
 `Result.from(5)` holds `Result<number, never>`, and `Result.box(null)`
-holds `Result<null, Error>`. An `unknown` value does not compile through
-`box` (TS2769), where `Result.from` holds `Result<unknown, Error>`. Each
+holds `Result<null, Error>`. An `unknown` value and a union of
+primitives such as `string | number` do not compile through `box`
+(TS2769), where `Result.from` takes both. Each
 of these is pinned. The docblock steers a raw value at `from`. The rejected
 alternative, giving `box` `from`'s splitting overload, would have cost
 a third overload and risked `box`'s exactness on some Results.
@@ -545,20 +547,24 @@ wart** (from #93). With `r: Result<number | undefined, Invalid>`, after
 `Result<number | undefined, Invalid>`, because the Success arm's alias
 keeps the whole `T`; the free `mapError` widens the same way, and the
 structural fixes #93 measured broke more than they fixed. Four
-workarounds give `Result<number, Invalid>`, each pinned beside the wart
-in `nullish-success.test-d.ts`: rebind to a declared `Result<number,
-Invalid>`, `map((n: number) => n, r)` first, name the type arguments
-(`Result.box<number, Invalid>(r)`), or box the whole `Result` and drop
-the `undefined` in an `andThen` link, which turns a missing Success into
-a `Failure` of the link's own error and adds that error to the union.
+workarounds are pinned beside the wart in `nullish-success.test-d.ts`.
+Three give `Result<number, Invalid>`: rebind to a declared
+`Result<number, Invalid>`, `map((n: number) => n, r)` first, or name the
+type arguments (`Result.box<number, Invalid>(r)`). The fourth boxes the
+whole `Result` and drops the `undefined` in an `andThen` link, which
+turns a missing Success into a `Failure` of the link's own error, so
+with a link error `Other` it gives `Result<number, Invalid | Other>`.
 Recorded as wart 10. A Box-only
 overload that re-reads a narrowed arm was declined.
 
 **The curried `act` overload must take a `Result` of a `Maybe`** (from
 #93). `act(fn)` with a callback over `Result<Maybe<number>, Invalid>`,
-applied to a value of that type, fails with TS2345 because `T` and `E`
-infer from the value and the callback's parameter at once; it compiled
-on 0.4.0. The Result Box implementation (#225) reworks the overload so
+applied to a value of that type, fails with TS2345. The first call binds
+`A` to the callback's parameter type; only the returned function has `T`
+and `E`, and applying it infers `number` and `Error` from the value, so
+its parameter is `Result<number, Error> & Result<Maybe<number>,
+Invalid>`, which excludes `undefined`. Applying it with explicit
+`<number | undefined, Invalid>` compiles. It compiled on 0.4.0. The Result Box implementation (#225) reworks the overload so
 that case compiles and `act` of such a callback applied to a
 `Maybe<number>` keeps compiling, and turns the `@ts-expect-error` pin in
 `nullish-success.test-d.ts` into a compiling one.
@@ -576,17 +582,28 @@ constraint `NotOnlyAnError` moved from `src/result/index.ts` to the
 module-private `src/result/internal.ts`, with `IsAny`, so the class can
 restate it.
 
-Both statics inherit two limits of their `/result` counterparts, pinned
-so the Result Box keeps parity knowingly. A `build` typed to return a
-type an `Error` fits can hide a `Failure` outside the declared error
-arm: with `count: Result<number, Invalid>`, `Result.collect({ count },
+Both statics inherit the limits of their `/result` counterparts, pinned
+so the Result Box keeps parity knowingly. Each comes from a type that an
+`Error` subclass fits structurally (`object`, `void`, an object type
+such as `{ id: number }`), the edge ADR 0001's 2026-11-14 amendment
+records for `success`; in each the type misplaces a `Failure` that is
+still a `Failure` at run time. A `build` typed to return such a type can
+hide a `Failure` outside the declared error arm: with `count: Result<number, Invalid>`, `Result.collect({ count },
 (): object => new RangeError())` holds `Result<object, Invalid>`, while
 the RangeError comes back at run time. And a part handed to `take` whose
 type an `Error` fits does the same in `attempt`: with `getPart():
 object` returning a RangeError, `Result.attempt((take: Take<Invalid>)
 => { take(getPart()); return 1 })` holds `Result<number, Invalid>`, as
-the free `Take` docblock records. Both docblocks say so in usage terms.
-Changing either limit is a change to `/result` first.
+the free `Take` docblock records. With `load(): { id: number }`
+returning an `Error` subclass `Other`, three more: an `attempt` body
+that returns it without calling `take`
+(`Result.attempt((_: Take<Invalid>) => load())` holds `Result<{ id:
+number }, Invalid>`), and a `collect` part or parts object of that type
+with no `build` (`Result.collect({ part: load() })` and
+`Result.collect(load())` hold a `Success` with no error arm); the free
+functions return the `Other` as a `Failure` in each. Both docblocks say
+so in usage terms. Changing any of these is a change to `/result` and
+the Box together, and goes to #229 for `collect`'s `build`.
 
 **`/best-effort` gets no Box** (from #65 and #117, ADR 0006). The Box
 classes stay four, with the hard stop at `Call`. A Best Effort is
@@ -614,6 +631,8 @@ pinned, and the curried `act` fix above. Not an owner decision but a
 consequence of delegating: where the Result Box's guards, asserts and
 statics delegate to `/result`, they inherit its existing contracts,
 `internal/is-error` and its realm boundary included, and `collect` and
-`attempt` inherit the two limits above. Neither part changes a pinned
+`attempt` inherit the limits above at today's parity; the joint fix of
+the free `collect` and the Box for a wide `build` is #229's, not
+#225's. Neither part changes a pinned
 signature without an amendment. The Boxes stay
 out of the `exports` map and the root entry until the wiring (#227).
