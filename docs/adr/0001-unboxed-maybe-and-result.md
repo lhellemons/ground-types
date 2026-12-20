@@ -468,6 +468,112 @@ and are accepted where a callback declares a different return type
 factory restores both. No signature found closes this and keeps the
 direct-call inference above (#151).
 
+**Update, 2026-12-18:** superseded (#204): one signature per factory,
+`result<V, E extends Error = ErrorArmOf<V>>(value: V | NoInfer<E>)` (see the end
+of this update), replaces the overload pair and
+keeps both the direct-call inference and a bare callback's value type and check (`[1, 2].map(result)` is
+`Result<number, never>[]`). The list below gathers this signature's limits and
+regressions. Some are regressions against that overload pair, which was never
+released, some against 0.4.0, and some against both; the nested-promise and
+`flatMap` entries are limits 0.4.0 already had. For what breaks 0.4.0 code, see
+the **Breaking** entries in the CHANGELOG, which compares with 0.4.0. What the
+owner accepted is the explicit list after these entries:
+
+- one explicit type argument on a value that fits neither it nor its default
+  error arm no longer compiles (`result<number>(x)` with `x: number | Error`;
+  name the error type as well);
+- a contradictory explicit pair is accepted
+  (`result<number | Error, Invalid>(new Error())`, typed
+  `Result<number, Invalid>`; 0.4.0 compiled it too, typed
+  `Result<number | Error, Invalid>`, so what changes is that the value arm
+  drops `Error`; don't name an error type the value can't be, let it infer);
+- an instantiation expression follows the direct call:
+  `ReturnType<typeof result<number>>` is `Result<number, never>` (name the
+  error type: `typeof result<number, Error>`);
+- a bare `result` takes no promise or promise-like nested around a concrete
+  value type
+  (`Promise<Promise<number>>`, `Promise<PromiseLike<number>>`,
+  `Promise<number | Promise<number>>`; `Promise.resolve(p).then(result)`
+  does), as on 0.4.0 (TS2345); the overload pair had lifted this limit;
+- a long chain of `result`, `then` or `map`,
+  with inferred type arguments over a generic input can fail to type-check
+  (TS2590), exported or not, after tens of seconds: six steps over a union of
+  four type parameters, seven `.then` steps over a plain one (name the type
+  argument on every step);
+- an explicit first type argument holding an `Error` member now leaves it out
+  of the value arm: `result<number | Invalid, Error>(x)` is
+  `Result<number, Error>`;
+- a bare `flatMap(result)` on arrays of a concrete value type such as `number`
+  does not compile, as on 0.4.0 (TS2345); the overload pair had lifted this
+  limit (name the element type: `.flatMap<number | Error>(result)`);
+- in generic code, a bare `result` chained after another generic
+  Result-producing step no longer compiles
+  (`p.then(result).then(result)`, and `p.then((x) => result(x)).then(result)`;
+  wrap the second: `.then((x) => result(x))`);
+- in generic code, a variable seeded by `result<T, E>(x)` (or
+  `Result.from<T, E>(x).unbox()`) no longer accepts a plain `Result<T, E>`,
+  because the value arm is `Exclude<T, Error>`; annotate the variable
+  (`let current: Result<T, E> = result<T, E>(x)`); for the same reason a
+  generic `Result<T, Invalid>` cannot be wrapped in a
+  `Result<Result<T, Invalid>, Error>` short of a cast, so declare the flat
+  `Result<T, Error>` and return the value itself;
+- a bare `result` or `Result.from` in a generic adapter with a broad declared
+  return type (`<T>(xs: T[]): Result<unknown, Error>[] => xs.map(result)`, and
+  `p.then`, `Array.from(xs, result)` and `Promise.all(xs.map(result))` alike)
+  fails too; name the type argument (`xs.map(result<unknown>)`,
+  `Result.from<unknown>`), or drop the return annotation and let the helper's
+  return type be inferred; a generic callable type with that return does not
+  accept the bare factory either (`<T>(x: T) => Result<unknown, Error>`;
+  assign `result<unknown>` or `Result.from<unknown>`). The same refusal reaches
+  a value that is or may be `null`, `undefined` or `void`, without any type
+  parameter (`(x: undefined) => Result<unknown, Error> = result`,
+  `[1, undefined].map<Result<unknown, Error>>(result)`); name the nullish type
+  in the return (`Result<undefined, Error>`,
+  `Result<number | undefined, Error>`, or the matching boxed type for
+  `Result.from`, the internal Box surface the package does not export). Naming
+  `unknown` also compiles, but keeps a declared type
+  that cannot represent the nullish value (`.unbox()` under
+  `Result.from<unknown>` loses it too). Adding `| undefined` to an unboxed
+  return type covers the `undefined` member of the input; `null` and `void`
+  need `| null` and `| void`.
+- in generic code over an `E extends Error`, a bare `result`, or what `result`
+  or `Result.from(x).unbox()` returns (or a bare `Result.from` as a `map`,
+  `then`, `Array.from` or `Promise.all` callback), does not fit a declared
+  type that names `E` as the error
+  arm (`<E extends Error>(x: E) => Result<unknown, E> = result`,
+  `return result(x)`, `xs.map(result)`), because the default error arm stays
+  deferred; name both type arguments in a wrapper (`result<never, E>(x)`,
+  `Result.from<never, E>(x)`);
+
+- in generic code, a bare `result` or `Result.from` does not map a union of
+  array types (`<T, U>(xs: T[] | U[]) => xs.map(result)`; wrap it, or name the
+  type argument, `xs.map(result<T | U>)`), nor `then` on a union of promise
+  types (`p.then(result<T | U>)`);
+- exported, unannotated generic code chaining `result` can get no declaration
+  file (TS7056), at a length that depends on the shape and the input: four
+  `.then` steps or five `.map` or nested steps for a plain type parameter,
+  fewer for wider inputs such as a union of type parameters or `Result`s. Name
+  the type argument on every step (`result<unknown>`), which holds at any
+  length and widens the arms to `unknown` and `Error`; naming only the first
+  step's reaches two steps further, and an annotated return type widens the
+  error arm, can fail for a union input and does not hold for long nested
+  calls (TS2590).
+
+The owner accepted as documented breaks, each with its migration: the
+one-type-argument form (instantiation expressions follow it), the contradictory
+pair, the generic seeded variable, the chained `then`, the broad-return helper,
+the nested promise (a limit against the overload pair only), the
+shape-dependent chain limit, the long bare-chain limit
+and the generic error arm named by a declared type.
+
+The shipped signature names two public types, exported from the result entry
+point: `ErrorArmOf<V>` as `E`'s default and `ErrorArmFor<E>` (which is
+`[E][E extends unknown ? 0 : never]`) as the error arm. Declaration emit is why:
+a signature naming a type of the module-private `internal.ts` cannot be emitted
+by a consumer of the built package (TS2742), and one writing the conditionals
+out repeats them at every step of an inferred type, so that two chained steps
+already emit about 40 KB and three exceed what the compiler serializes.
+
 **Update, 2026-11-22:** decided in the 2026-11-22 amendment below (#101): no
 `stack` marker; the residual above stands as written. The 2026-11-15 note
 above holds for a plain `Error` and any subclass that keeps
@@ -488,7 +594,6 @@ this amendment. Explicit type arguments remain allowed and, at a concrete
 named above (`success` of any value the guard judges may hold an
 `Error`, at any site; `success` of an unresolved type parameter;
 `failure<E>(e)`'s phantom; the one-type-argument `result<X>(v)`;
-a bare `result` or `Result.from` passed as a callback;
 `success(x)`'s inferred `E`, now `never`; a variable seeded by an
 unannotated `failure(e)`, `success(x)` or `result(primitive)`), and the
 CHANGELOG marks each **Breaking:**, as 0.4.0's does.

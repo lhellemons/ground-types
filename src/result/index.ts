@@ -6,13 +6,7 @@ import type { CurryableMapper, Mapper } from '../fn/index.js'
 /* The phantom-handle symbols and their readers live in ./internal.ts — a
    module deliberately absent from the exports map — so `/result/box` can
    restate member types with them without them becoming public API. */
-import type {
-  _value,
-  _error,
-  ValueOf,
-  ErrorOf,
-  ErrorArmOf,
-} from './internal.js'
+import type { _value, _error, ValueOf, ErrorOf } from './internal.js'
 
 /* Captured when the module loads: the function-inspection intrinsics that
    `isClassLike` and `isUsableClass` call. `regExpExec` is
@@ -89,6 +83,29 @@ export type Failure<T, E extends Error = Error> = E & FailureMarkers<T, E>
 export type Result<T, E extends Error = Error> = Success<T, E> | Failure<T, E>
 
 /**
+ * The error arm {@link result} and the Result Box's `from` infer from a
+ * value's type `V`: each `Error` member of `V` as itself, nothing for a
+ * member that provably holds no `Error` (a primitive, branded or not, `null`
+ * or `undefined`), and `Error` for every other member; for `any` it is `any`.
+ * It is the default of
+ * their `E`, which {@link ErrorArmFor} turns into the error arm of the
+ * returned {@link Result}.
+ */
+export type ErrorArmOf<V> = V extends Error
+  ? V
+  : V extends string | number | boolean | bigint | symbol | null | undefined
+    ? never
+    : Error
+
+/**
+ * The error arm of the {@link Result} that {@link result} and the Result Box's
+ * `from` return, for their error parameter `E`: `E` itself, in a form that
+ * inference from an expected return type does not reach. `E` defaults to
+ * {@link ErrorArmOf} of the value.
+ */
+export type ErrorArmFor<E extends Error> = [E][E extends unknown ? 0 : never]
+
+/**
  * Wraps a value-or-error as a {@link Result}. Reach for this at the
  * boundary where a `T | E` enters code that deals in `Result`.
  *
@@ -96,15 +113,18 @@ export type Result<T, E extends Error = Error> = Success<T, E> | Failure<T, E>
  * form the error arm, and the rest the value arm. A member that may hide
  * an `Error` (an object type, `unknown`) keeps a plain `Error` in the
  * error arm; only a primitive, `null` or `undefined` contributes none.
- * With explicit type arguments, `result<T, E>` names both arms.
- * Passed bare as a callback rather than called, its return is not checked
- * against the return type the callback declares, and its value type is not
- * inferred; wrap it (`(v) => result(v)`) to get both.
+ * With two explicit type arguments, `result<T, E>` takes a `T | E`: the value
+ * arm is `T` without its `Error` members, and the error arm is `E`.
+ * Passed bare as a callback to `map` on a single array type or `then` on
+ * a single promise type, of a concrete type that is no promise or
+ * promise-like and no union holding one (`values.map(result)`), it infers and checks
+ * like a direct call; the exceptions are listed in
+ * docs/adr/0001-unboxed-maybe-and-result.md.
  */
-export function result<V>(value: V): Result<Exclude<V, Error>, ErrorArmOf<V>>
-export function result<T, E extends Error = Error>(value: T | E): Result<T, E>
-export function result<T, E extends Error = Error>(value: T | E): Result<T, E> {
-  return value as unknown as Result<T, E>
+export function result<V, E extends Error = ErrorArmOf<V>>(
+  value: V | NoInfer<E>,
+): Result<Exclude<V, Error>, ErrorArmFor<E>> {
+  return value as never
 }
 
 /**

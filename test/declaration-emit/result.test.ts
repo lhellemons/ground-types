@@ -1,6 +1,6 @@
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
 import ts from 'typescript'
 
 /**
@@ -19,7 +19,9 @@ import ts from 'typescript'
  */
 const here = dirname(fileURLToPath(import.meta.url))
 const resultEntry = resolve(here, '../../src/result/index.js')
+const boxEntry = resolve(here, '../../src/result/box.js')
 const consumerPath = resolve(here, 'consumer.ts')
+const emittedPath = resolve(here, 'wrappers.d.ts')
 
 const consumer = `
 import {
@@ -213,6 +215,7 @@ const spreadCases = {
 function compile(
   emit: boolean,
   text = consumer,
+  emitted = '',
 ): {
   diagnostics: string[]
   declarations: string
@@ -230,12 +233,16 @@ function compile(
   }
   const host = ts.createCompilerHost(options)
   const { readFile, fileExists, getSourceFile } = host
-  host.fileExists = (file) => file === consumerPath || fileExists(file)
-  host.readFile = (file) => (file === consumerPath ? text : readFile(file))
-  host.getSourceFile = (file, languageVersion, ...rest) =>
-    file === consumerPath
-      ? ts.createSourceFile(file, text, languageVersion, true)
-      : getSourceFile(file, languageVersion, ...rest)
+  const virtual = new Map([[consumerPath, text]])
+  if (emitted) virtual.set(emittedPath, emitted)
+  host.fileExists = (file) => virtual.has(file) || fileExists(file)
+  host.readFile = (file) => virtual.get(file) ?? readFile(file)
+  host.getSourceFile = (file, languageVersion, ...rest) => {
+    const own = virtual.get(file)
+    return own === undefined
+      ? getSourceFile(file, languageVersion, ...rest)
+      : ts.createSourceFile(file, own, languageVersion, true)
+  }
   let declarations = ''
   host.writeFile = (file, text) => {
     if (file.endsWith('consumer.d.ts')) declarations = text
@@ -255,6 +262,10 @@ function compile(
 }
 
 describe('declaration emit for a consumer', { timeout: 30_000 }, () => {
+  /* The tests compile synchronously; a timer turn before each lets the
+     worker answer Vitest's RPC on a slow runner (see built-package.test.ts). */
+  beforeEach(() => new Promise<void>((done) => setTimeout(done, 0)))
+
   it('writes a narrowed Success as SuccessMarkers, and a narrowed Failure as FailureMarkers', () => {
     const { diagnostics, declarations } = compile(true)
     expect(diagnostics).toEqual([])
@@ -312,5 +323,43 @@ describe('declaration emit for a consumer', { timeout: 30_000 }, () => {
     // list names `ValueOf`.
     expect(parseAll[0]).toContain('internal.js").ValueOf<')
     expect(parseAll[0]).toContain('.Failed<')
+  })
+
+  it('emits a checkable declaration for a generic wrapper of result and Result.from (#204)', () => {
+    // The factories' signatures must emit as nameable types here, and the
+    // emitted declaration must check; the built package's own constraint
+    // (no module-private name) is pinned in built-package.test.ts.
+    const wrappers = `
+import { result } from ${JSON.stringify(resultEntry)}
+import { Result as Box } from ${JSON.stringify(boxEntry)}
+export const lift = <T>(x: T) => result(x)
+export const liftBox = <T>(x: T) => Box.from(x).unbox()
+export const mapped = <T>(xs: T[]) => xs.map(result)
+export const chained = <T>(p: Promise<T>) => p.then(result)
+`
+    const { diagnostics, declarations } = compile(true, wrappers)
+    expect(diagnostics).toEqual([])
+    for (const name of ['lift', 'liftBox', 'mapped', 'chained'])
+      expect(declarations).toContain(`export declare const ${name}: `)
+    expect(compile(false, declarations).diagnostics).toEqual([])
+    // The emitted declaration, imported by a consumer of its own, keeps the
+    // value and error arms of each wrapper.
+    const downstream = `
+import { chained, lift, liftBox, mapped } from './wrappers.js'
+import type { Result } from ${JSON.stringify(resultEntry)}
+class Invalid extends Error {
+  readonly code = 'invalid' as const
+}
+type Equal<A, B> =
+  (<G>() => G extends A ? 1 : 2) extends <G>() => G extends B ? 1 : 2
+    ? true
+    : false
+type Arms = Result<number, Invalid>
+export const a: Equal<ReturnType<typeof lift<number | Invalid>>, Arms> = true
+export const b: Equal<ReturnType<typeof liftBox<number | Invalid>>, Arms> = true
+export const c: Equal<ReturnType<typeof mapped<number | Invalid>>, Arms[]> = true
+export const d: Equal<ReturnType<typeof chained<number | Invalid>>, Promise<Arms>> = true
+`
+    expect(compile(false, downstream, declarations).diagnostics).toEqual([])
   })
 })

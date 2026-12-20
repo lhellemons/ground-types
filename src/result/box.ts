@@ -6,6 +6,8 @@
    type meaning. See docs/adr/0005-box-classes.md. */
 
 import type {
+  ErrorArmFor,
+  ErrorArmOf,
   Failure,
   NotAPromise,
   NotAResult,
@@ -15,7 +17,7 @@ import type {
 /* Module-private inference machinery, shared with `./index.ts` through a
    module deliberately absent from the exports map — which is what lets this
    class restate member types without widening the public surface. */
-import type { ErrorArmOf, ErrorOf, ValueOf } from './internal.js'
+import type { ErrorOf, ValueOf } from './internal.js'
 
 /**
  * The unboxed type, under the capitalised name: `Result<T, E>` written in
@@ -51,26 +53,22 @@ class ResultBox<R> {
 
   /**
    * Boxes a value-or-error: the counterpart of `result()`, both arms, with
-   * the same two overloads. Without type arguments the value's type splits
+   * the same signature. Without type arguments the value's type splits
    * into the arms: `Error` members go to the error arm, the rest to the
    * value arm, and any member that may hide an Error keeps a plain `Error`
-   * in the error arm. With explicit type arguments `from<T, E>` names both
-   * arms. For a `Result` already in hand — a factory's output, say — use
+   * in the error arm. With two explicit type arguments `from<T, E>` takes a
+   * `T | E`: the value arm is `T` without its `Error` members, and the error
+   * arm is `E`. For a `Result` already in hand — a factory's output, say — use
    * {@link box}: handed a whole object-valued `Result`, `from` lands its
    * `Success` half in the value arm and the result comes back nested.
-   * Passed bare as a callback rather than called, it is checked only for
-   * returning a Box, not against the Box type the callback declares; wrap it
-   * (`(v) => Result.from(v)`) to get that check.
+   * Passed bare as a callback to `map` on a single array type or `then` on
+   * a single promise type, of a concrete type that is not itself a Promise
+   * (`values.map(Result.from)`), it infers and checks like a direct call; the
+   * exceptions are listed in docs/adr/0001-unboxed-maybe-and-result.md.
    */
-  static from<V>(
-    value: V,
-  ): ResultBox<ResultValue<Exclude<V, Error>, ErrorArmOf<V>>>
-  static from<T, E extends Error = Error>(
-    value: T | E,
-  ): ResultBox<ResultValue<T, E>>
-  static from<T, E extends Error = Error>(
-    value: T | E,
-  ): ResultBox<ResultValue<T, E>> {
+  static from<V, E extends Error = ErrorArmOf<V>>(
+    value: V | NoInfer<E>,
+  ): ResultBox<ResultValue<Exclude<V, Error>, ErrorArmFor<E>>> {
     return notImplemented(value)
   }
 
