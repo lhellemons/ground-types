@@ -507,23 +507,27 @@ on the exported value"; a later fix flips the first.
 
 ## Status
 
-v0.2.x, plus a batch of unreleased work on `main`. `maybe` and `result`
-offer a matching combinator set — `map` and `andThen`, eager `orElse` and
-lazy `fallback`, and a bridge each way between the two modules
-(`maybe/fromResult`, `result/fromMaybe`) — and every export carries a
-docblock. The match is deliberate rather than mechanical, and so are its
-two exceptions: `maybe/andThen` is a true alias of `maybe/map`, because a
-`Maybe` cannot nest, whereas `result/andThen` is genuinely distinct from
-`result/map`, because a `Result` can; and `result/mapError` has no `maybe`
-counterpart, because `Nothing` carries nothing to transform. See
+v0.5.0, installed from its GitHub Release as described under
+[Installing](#installing). It is not published to npm; expect breaking
+changes within 0.x.
+
+The [subpaths above](#modules) cover the primitives (`Maybe`, `Result` and
+`BestEffort`), the domain building blocks (Brand, Value Object, Entity,
+Factory, Domain Error and the Intern Registry), and the function and
+asynchrony layer (`/fn`, `/promise`, `/call` and `/abort`).
+
+`maybe` and `result` match on `map`, `andThen`, eager `orElse`, lazy
+`fallback` and a bridge each way (`maybe/fromResult`, `result/fromMaybe`).
+The match is deliberate rather than mechanical: `maybe/andThen` is an alias
+of `maybe/map`, because a `Maybe` cannot nest, whereas `result/andThen`
+chains a step that returns a `Result` and `result/map` refuses one.
+`result/mapError` has no `maybe` counterpart, because `Nothing` carries
+nothing to transform, and neither do `result/collect` and `result/attempt`.
+See
 [docs/adr/0001-unboxed-maybe-and-result.md](./docs/adr/0001-unboxed-maybe-and-result.md)
 for the rationale behind the encoding and these symmetry choices.
 
-Unreleased on `main`: an asynchrony layer — `/promise`, `/call` and
-`/abort` — built on the same primitives, a `/fn` grown to hold the whole
-function vocabulary, and a rounding-out of the primitives themselves
-(`result/mapError`, `maybe/fromNullable`, the root entry point). Two
-things to know about it:
+Two things to know before building on it:
 
 - **Abort propagates upstream.** Aborting a promise derived through
   `then` aborts the one it came from, so cancelling the tail of a chain
@@ -531,19 +535,18 @@ things to know about it:
   branches off one source can abort each other; `detach()` severs that
   link at a branch point. See
   [docs/adr/0002-abort-propagation.md](./docs/adr/0002-abort-propagation.md).
-- **The whole library is curryable, decided by arity.**
-  `promise/resultify(fail, promise)` and `promise/resultify(fail)` are
-  both valid, and so are `result/map(fn, value)` and `result/map(fn)` —
-  every config-taking `maybe`/`result` combinator now offers the same
-  dual shape. Which shape a call is in is decided by how many arguments
-  were passed, never by inspecting a value — `Nothing` _is_ `undefined`,
-  so `map(fn, nothing())` applies rather than handing back the Mapper.
-  See [docs/adr/0003-currying.md](./docs/adr/0003-currying.md).
+- **Currying is decided by arity.** `promise/resultify(fail, promise)` and
+  `promise/resultify(fail)` are both valid, and so are
+  `result/map(fn, value)` and `result/map(fn)`. Which shape a call is in is
+  decided by how many arguments were passed, never by inspecting a value:
+  `Nothing` _is_ `undefined`, so `map(fn, nothing())` applies rather than
+  handing back the Mapper. See
+  [docs/adr/0003-currying.md](./docs/adr/0003-currying.md).
 
-Upgrading from 0.1.x or 0.2.x? See the
+Upgrading? The [changelog](./CHANGELOG.md) marks every breaking change.
+0.5.0 has several, mostly in how `Result` types are inferred. From 0.1.x or
+0.2.x, start with the
 [0.1.0 → 0.3.0 migration guide](./docs/migration/0.1.0-to-0.3.0.md).
-
-Not yet published to npm; expect breaking changes within 0.x.
 
 ## Licence
 
