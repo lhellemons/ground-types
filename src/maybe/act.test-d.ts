@@ -1,6 +1,6 @@
 import { describe, expectTypeOf, it } from 'vitest'
 import { act, ifJust, ifNothing } from './act.js'
-import { map } from './index.js'
+import { map, nothing } from './index.js'
 import { pipe } from '../fn/index.js'
 import type { Maybe } from './index.js'
 
@@ -82,6 +82,31 @@ describe('ifNothing', () => {
         ifNothing(() => 0),
       ),
     ).toEqualTypeOf<Maybe<User>>()
+  })
+})
+
+describe('a value typed as a bare Nothing', () => {
+  const absent = nothing<User>()
+
+  it('is refused by the deferred forms, whose T cannot bind to it', () => {
+    // @ts-expect-error — type it as a Maybe<User>
+    act(log)(absent)
+    // @ts-expect-error — type it as a Maybe<User>
+    ifJust(log)(absent)
+    // @ts-expect-error — type it as a Maybe<User>
+    ifNothing(() => 0)(absent)
+  })
+
+  it('comes back typed never from the applied forms', () => {
+    expectTypeOf(act(log, absent)).toEqualTypeOf<never>()
+    expectTypeOf(ifJust(log, absent)).toEqualTypeOf<never>()
+    expectTypeOf(ifNothing(() => 0, absent)).toEqualTypeOf<never>()
+  })
+
+  it('passes through both forms once typed as a Maybe', () => {
+    const typed = absent as Maybe<User>
+    expectTypeOf(act(log)(typed)).toEqualTypeOf<Maybe<User>>()
+    expectTypeOf(act(log, typed)).toEqualTypeOf<Maybe<User>>()
   })
 })
 

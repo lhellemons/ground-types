@@ -1,19 +1,14 @@
-/* The act family (see CONTEXT.md's Act entry), pinned ahead of its
-   implementation. Deliberately unwired: not re-exported from `./index.ts`
-   and reachable through no subpath, so the package a consumer installs is
-   unchanged until the implementation effort lands, re-exports these from
-   `/maybe`, and extends the api-surface pins
-   (docs/adr/0005-box-classes.md). */
+/* The act family (see CONTEXT.md's Act entry). Not re-exported from
+   `./index.ts` yet and reachable through no subpath: the wiring step does
+   that (docs/adr/0005-box-classes.md). `./index.ts` will then import this
+   module, so this module imports only types from it and spells its
+   `undefined` checks out rather than calling `isJust`: a runtime import
+   would close a cycle. */
 
-import type { Maybe } from './index.js'
+import { curry } from '../fn/index.js'
+import type { CurryableMapper } from '../fn/index.js'
+import type { Just, Maybe } from './index.js'
 import type { NotAPromise } from '../result/index.js'
-
-/** The act helpers throw until the surface is implemented (ADR 0005). */
-function notImplemented(..._args: unknown[]): never {
-  throw new Error(
-    'Not implemented — the act surface is pinned, not built; see docs/adr/0005-box-classes.md',
-  )
-}
 
 /**
  * Acts on the passing value: runs `fn` for its side effect and hands the
@@ -27,8 +22,10 @@ function notImplemented(..._args: unknown[]): never {
  * Curryable: supply `value` to apply now, or omit it for a Mapper — decided
  * by arity, never by inspecting the value (see docs/adr/0003-currying.md).
  * Unlike `map`'s, the unapplied form stays generic: `T` binds at the
- * eventual application, so one `act(log)` slots into chains over any value
- * type.
+ * eventual application, so one `act(log)` slots into chains over any
+ * `Maybe`. In all three functions, type an absent value as a `Maybe<T>`:
+ * the unapplied form refuses a value typed as a bare `Nothing` (`undefined`
+ * alone), and the applied form returns it typed `never`.
  */
 export function act<R extends NotAPromise<R>, T>(
   fn: (value: Maybe<T>) => R,
@@ -37,8 +34,17 @@ export function act<R extends NotAPromise<R>, T>(
 export function act<A, R extends NotAPromise<R>>(
   fn: (value: A) => R,
 ): <T>(value: Maybe<T> & A) => Maybe<T>
-export function act(...args: unknown[]): unknown {
-  return notImplemented(...args)
+export function act<T, R extends NotAPromise<R>>(
+  fn: (value: Maybe<T>) => R,
+  ...value: [] | [Maybe<T>]
+): CurryableMapper<Maybe<T>, Maybe<T>> {
+  return curry(
+    (value: Maybe<T>) => {
+      fn(value)
+      return value
+    },
+    ...value,
+  )
 }
 
 /**
@@ -56,8 +62,20 @@ export function ifJust<A, R extends NotAPromise<R>, T extends A>(
 export function ifJust<A, R extends NotAPromise<R>>(
   fn: (value: A) => R,
 ): <T extends A>(value: Maybe<T>) => Maybe<T>
-export function ifJust(...args: unknown[]): unknown {
-  return notImplemented(...args)
+export function ifJust<T, R extends NotAPromise<R>>(
+  fn: (value: Just<T>) => R,
+  ...value: [] | [Maybe<T>]
+): CurryableMapper<Maybe<T>, Maybe<T>> {
+  return curry(
+    (value: Maybe<T>) => {
+      // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- see isJust in ./index.ts
+      if (value !== undefined) {
+        fn(value as Just<T>)
+      }
+      return value
+    },
+    ...value,
+  )
 }
 
 /**
@@ -76,6 +94,18 @@ export function ifNothing<T, R extends NotAPromise<R>>(
 export function ifNothing<R extends NotAPromise<R>>(
   fn: () => R,
 ): <T>(value: Maybe<T>) => Maybe<T>
-export function ifNothing(...args: unknown[]): unknown {
-  return notImplemented(...args)
+export function ifNothing<T, R extends NotAPromise<R>>(
+  fn: () => R,
+  ...value: [] | [Maybe<T>]
+): CurryableMapper<Maybe<T>, Maybe<T>> {
+  return curry(
+    (value: Maybe<T>) => {
+      // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- see isJust in ./index.ts
+      if (value === undefined) {
+        fn()
+      }
+      return value
+    },
+    ...value,
+  )
 }
