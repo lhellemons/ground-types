@@ -8,6 +8,11 @@ Issues live in `lhellemons/ground-types` GitHub Issues. Use `gh` for ordinary
 issues and the installed `t3-factory:wayfinder` skill's `t3f tracker` commands
 for all Wayfinder maps and tickets. See [Issue tracker](docs/agents/issue-tracker.md).
 
+The installed `t3-factory:coordinate` and `t3-factory:desk` procedures take
+precedence over ordinary `gh` recipes for controller and owner desk work.
+Owner desks must [verify the registry URL](docs/agents/issue-tracker.md#controller-and-owner-desk)
+before using the registry for questions or recording desk log entries.
+
 ### Direction and tracker context
 
 Owner direction comes from the owner's direct messages in the current thread,

@@ -67,11 +67,6 @@ gh issue close N -R lhellemons/ground-types
 Use `gh issue edit N -R lhellemons/ground-types --add-label 'ready-for-agent'`
 or `--remove-label` for ordinary triage.
 
-The controller alone writes the registry body and its `factory:controller`
-label through `t3f controller`. The owner desk may write only `owner.show` and
-`owner.remind` log entries through `t3f controller`. Never use `gh` to triage,
-edit, comment on, or close the registry.
-
 ## Finish inventory
 
 For step 3 in the installed `t3-factory:coordinate` skill's `finishing.md`,
@@ -87,12 +82,34 @@ gh api --method GET --paginate 'repos/lhellemons/ground-types/issues?state=open&
 ## Verify the t3f destination before tracker writes
 
 `t3f` resolves its tracker destination from the worktree's `origin` remote.
-The owner desk's `owner.show` and `owner.remind` log records are exempt from
-the probe. Before every other `t3f` tracker write, including other registry
-writes, run `t3f tracker probe` and confirm that `host` is `github.com` and
-`project` is `lhellemons/ground-types`. If either value differs or the probe
-fails, stop before writing to the tracker. Local wake bookkeeping proceeds
-independently of the tracker probe.
+Before a `t3f` tracker write, including a registry write, run
+`t3f tracker probe` and confirm that `host` is `github.com` and `project` is
+`lhellemons/ground-types`. If either value differs or the probe fails, stop
+before writing to the tracker. Local wake bookkeeping proceeds independently
+of the tracker probe. The only write exception is for the verified desk log
+entries described below.
+
+## Controller and owner desk
+
+The installed `t3-factory:coordinate` and `t3-factory:desk` procedures take
+precedence over the ordinary `gh` recipes. For example, the controller creates
+a pinned owner question comment with `t3f tracker comment N --body-file -`
+under **Asking the owner** in the coordinate skill. Use a quoted heredoc or
+redirect a prepared file to standard input.
+
+The controller alone writes the registry body and its `factory:controller`
+label through `t3f controller`. The owner desk may write only `owner.show` and
+`owner.remind` log entries through `t3f controller`. Never use `gh` to triage,
+edit, comment on, or close the registry.
+
+Use the `t3f controller show` result already required by the desk skill. Before
+relying on the registry for questions or recording `owner.show` or
+`owner.remind`, check that the URL on the `controller issue` line is exactly
+`https://github.com/lhellemons/ground-types/issues/N`, where `N` is the current
+registry issue number reported on that line. With a matching URL, the desk
+can record those two entries without a tracker probe. If the URL is missing
+or differs, stop before asking or recording either entry. Report the problem
+through the reporting path allowed by the desk skill.
 
 ## Wayfinder maps and tickets
 
