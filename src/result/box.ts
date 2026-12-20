@@ -60,8 +60,8 @@ class ResultBox<R> {
    * arms. For a `Result` already in hand — a factory's output, say — use
    * {@link box}: handed a whole object-valued `Result`, `from` lands its
    * `Success` half in the value arm and the result comes back nested.
-   * Passed bare as a callback to `map` or `then` on a concrete type that is not a
-   * Promise
+   * Passed bare as a callback to `map` on a single array type or `then` on
+   * a single promise type, of a concrete type that is not itself a Promise
    * (`values.map(Result.from)`), it infers and checks like a direct call; the
    * exceptions are listed in docs/adr/0001-unboxed-maybe-and-result.md.
    */

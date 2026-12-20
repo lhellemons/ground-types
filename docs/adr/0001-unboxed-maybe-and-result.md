@@ -485,7 +485,7 @@ keeps both the direct-call inference and a bare callback's value type and check 
 - an instantiation expression follows the direct call:
   `ReturnType<typeof result<number>>` is `Result<number, never>` (name the
   error type: `typeof result<number, Error>`);
-- a bare `result` or `Result.from` no longer takes a nested promise
+- a bare `result` no longer takes a nested promise
   (`Promise.resolve(p).then(result)` does);
 - an explicit first type argument holding an `Error` member now leaves it out
   of the value arm: `result<number | Invalid, Error>(x)` is
@@ -507,15 +507,21 @@ keeps both the direct-call inference and a bare callback's value type and check 
   `Result.from<unknown>`), or drop the return annotation and let the helper's
   return type be inferred.
 
-- exported, unannotated generic code chaining `result` four or more times can
-  get no declaration file (TS7056): four `.then` steps, five `.map` steps or
-  nested calls (annotate the return type, or name the first step's type
-  argument).
+- in generic code, a bare `result` or `Result.from` does not map a union of
+  array types (`<T, U>(xs: T[] | U[]) => xs.map(result)`; wrap it, or name the
+  type argument, `xs.map(result<T | U>)`);
+- exported, unannotated generic code chaining `result` can get no declaration
+  file (TS7056), at a length that depends on the shape and the input: four
+  `.then` steps or five `.map` or nested steps for a plain type parameter,
+  fewer for wider inputs such as a union of type parameters or `Result`s. Name
+  the first step's type argument (`result<unknown>`), which works for every
+  shape; an annotated return type widens the error arm to `Error` and can fail
+  for a union input.
 
 The owner accepted as documented breaks, each with its migration: the
 one-type-argument form (instantiation expressions follow it), the contradictory
 pair, the generic seeded variable, the chained `then`, the broad-return helper,
-the nested promise and the four-or-more-step chain limit.
+the nested promise and the shape-dependent chain limit.
 
 The shipped signature names two public types, exported from the result entry
 point: `ErrorArmOf<V>` as `E`'s default and `ErrorArmFor<E>` (which is

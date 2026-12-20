@@ -48,7 +48,8 @@ const queried = Result.from<number, Err<1>>(0)
 describe('ways in', () => {
   it("from is the boundary lift, and its inference is its counterpart's exactly", () => {
     // Both take the same signature: without type arguments a union splits
-    // into the arms, and naming a type argument means naming both.
+    // into the arms; one explicit type argument is the value type, where the
+    // value fits it or its default error arm, and two name both arms.
     const fromParity = result(numberOrError)
     void fromParity
     // `.branded`: the two sides are the same type built through different
@@ -456,6 +457,51 @@ describe('Result.from as a bare callback', () => {
       // eslint-disable-next-line @typescript-eslint/unbound-method -- under test
       p.then(Result.from<unknown>)
     void [wideMap, wideThen, wideMapNamed, wideThenNamed]
+  })
+
+  it('does not take a union of array types as a bare map callback (known limit)', () => {
+    // Accepted by the owner with the broad-return break (#204).
+    // @ts-expect-error - wrap it or name the type argument
+    // eslint-disable-next-line @typescript-eslint/unbound-method -- under test
+    const bare = <T, U>(xs: T[] | U[]) => xs.map(Result.from)
+    const wrapped = <T, U>(xs: T[] | U[]) => xs.map((x) => Result.from(x))
+    const named = <T, U>(xs: T[] | U[]) =>
+      // eslint-disable-next-line @typescript-eslint/unbound-method -- under test
+      xs.map(Result.from<T | U>)
+    void [bare, wrapped, named]
+  })
+
+  it('does not fit Array.from or Promise.all into a broad declared return type (known limit)', () => {
+    type Wide = ReturnType<typeof Result.from<unknown>>
+    // @ts-expect-error - name the type argument: Result.from<unknown>
+    // eslint-disable-next-line @typescript-eslint/unbound-method -- under test
+    const from = <T>(xs: T[]): Wide[] => Array.from(xs, Result.from)
+    const all = <T>(xs: T[]): Promise<Wide[]> =>
+      // @ts-expect-error - name the type argument: Result.from<unknown>
+      // eslint-disable-next-line @typescript-eslint/unbound-method, @typescript-eslint/await-thenable -- under test
+      Promise.all(xs.map(Result.from))
+    const fromNamed = <T>(xs: T[]): Wide[] =>
+      // eslint-disable-next-line @typescript-eslint/unbound-method -- under test
+      Array.from(xs, Result.from<unknown>)
+    const allNamed = <T>(xs: T[]): Promise<Wide[]> =>
+      // eslint-disable-next-line @typescript-eslint/unbound-method, @typescript-eslint/await-thenable -- under test
+      Promise.all(xs.map(Result.from<unknown>))
+    void [from, all, fromNamed, allNamed]
+  })
+
+  it('takes a nested promise as a bare then callback, holding the inner promise', () => {
+    const p = null as unknown as Promise<Promise<number>>
+    // eslint-disable-next-line @typescript-eslint/unbound-method -- under test
+    expectTypeOf(p.then(Result.from)).toEqualTypeOf<
+      Promise<ReturnType<typeof Result.from<Promise<number>, Error>>>
+    >()
+  })
+
+  it('reads an instantiation expression as the direct call (Breaking)', () => {
+    type Boxed = ReturnType<typeof Result.from<number>>
+    expectTypeOf<Boxed>().toEqualTypeOf<
+      ReturnType<typeof Result.from<number, never>>
+    >()
   })
 
   it('keeps the inferred error arm for a generic wrapper annotated with it', () => {

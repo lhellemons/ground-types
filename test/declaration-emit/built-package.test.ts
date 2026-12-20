@@ -115,34 +115,102 @@ import type { Result } from '@lhellemons/ground-types/result'
 `
     const arrows = (n: number) => '.then((x) => result(x))'.repeat(n)
     const maps = (n: number) => '.map(result)'.repeat(n)
+    const nested = (n: number) => `${'result('.repeat(n)}x${')'.repeat(n)}`
 
-    it('emits three .then steps and four .map steps, naming the public error-arm types', () => {
-      const text = `${header}
-export const chain3 = <T>(p: Promise<T>) => p.then(result)${arrows(2)}
-export const arrow3 = <T>(p: Promise<T>) => p${arrows(3)}
-export const map4 = <T>(xs: T[]) => xs${maps(4)}
-`
-      const emitted = compile({ 'deep.ts': text }, true)
-      expect(emitted.diagnostics).toEqual([])
-      const declarations = emitted.declarations['deep.d.ts'] ?? ''
-      expect(declarations).toContain('.ErrorArmFor<')
-      expect(declarations).toContain('.ErrorArmOf<')
-      // The conditional behind ErrorArmOf is not written out.
-      expect(declarations).not.toContain('extends string | number')
-      expect(compile({ 'deep.d.ts': declarations }, false).diagnostics).toEqual(
-        [],
+    /* The longest chain of each shape that emits, for a plain type parameter,
+       and the first that does not. */
+    const shapes = [
+      {
+        shape: 'arrow',
+        last: 3,
+        code: (n: number) => `<T>(p: Promise<T>) => p${arrows(n)}`,
+      },
+      {
+        shape: 'bareFirst',
+        last: 3,
+        code: (n: number) =>
+          `<T>(p: Promise<T>) => p.then(result)${arrows(n - 1)}`,
+      },
+      {
+        shape: 'map',
+        last: 4,
+        code: (n: number) => `<T>(xs: T[]) => xs${maps(n)}`,
+      },
+      {
+        shape: 'nested',
+        last: 4,
+        code: (n: number) => `<T>(x: T) => ${nested(n)}`,
+      },
+    ]
+    const emit = (name: string, expression: string) =>
+      compile(
+        {
+          [`${name}.ts`]: `${header}export const ${name} = ${expression}\n`,
+        },
+        true,
       )
+
+    describe.each(shapes)('a $shape chain', ({ shape, last, code }) => {
+      it('emits at its last length, naming both public error-arm types', () => {
+        const emitted = emit(shape, code(last))
+        expect(emitted.diagnostics).toEqual([])
+        const declarations = emitted.declarations[`${shape}.d.ts`] ?? ''
+        expect(declarations).toContain(`const ${shape}:`)
+        expect(declarations).toContain('.ErrorArmFor<')
+        expect(declarations).toContain('.ErrorArmOf<')
+        // The conditional behind ErrorArmOf is not written out.
+        expect(declarations).not.toContain('extends string | number')
+        expect(
+          compile({ [`${shape}.d.ts`]: declarations }, false).diagnostics,
+        ).toEqual([])
+      })
+
+      it('cannot serialize one step more (known limit)', () => {
+        const { diagnostics } = emit(shape, code(last + 1))
+        expect(diagnostics).toEqual([
+          expect.stringContaining(`${shape}.ts TS7056`),
+        ])
+      })
     })
 
-    it('cannot serialize longer unannotated chains (known limit)', () => {
-      const text = `${header}
-export const arrow4 = <T>(p: Promise<T>) => p${arrows(4)}
-export const chain5 = <T>(p: Promise<T>) => p.then(result)${arrows(4)}
-export const map6 = <T>(xs: T[]) => xs${maps(6)}
-`
-      const { diagnostics } = compile({ 'long.ts': text }, true)
-      expect(diagnostics).toHaveLength(3)
-      for (const d of diagnostics) expect(d).toContain('TS7056')
+    /* Wider inputs reach the limit sooner. */
+    const wide = [
+      {
+        name: 'fromResults',
+        params: '<T>',
+        input: 'Result<T>[]',
+      },
+      {
+        name: 'fromUnion',
+        params: '<T, U, V, W>',
+        input: '(T | U | V | W)[]',
+      },
+    ]
+
+    describe.each(wide)('four .map steps on $input', (w) => {
+      const { name, params, input } = w
+      it('cannot serialize (known limit)', () => {
+        const { diagnostics } = emit(
+          name,
+          `${params}(xs: ${input}) => xs${maps(4)}`,
+        )
+        expect(diagnostics).toEqual([
+          expect.stringContaining(`${name}.ts TS7056`),
+        ])
+      })
+
+      it('emits once the first step names its type argument', () => {
+        const emitted = emit(
+          name,
+          `${params}(xs: ${input}) => xs.map(result<unknown>)${maps(3)}`,
+        )
+        expect(emitted.diagnostics).toEqual([])
+        const declarations = emitted.declarations[`${name}.d.ts`] ?? ''
+        expect(declarations).toContain(`const ${name}:`)
+        expect(
+          compile({ [`${name}.d.ts`]: declarations }, false).diagnostics,
+        ).toEqual([])
+      })
     })
 
     it('emits long chains with an annotated return type or a named first type argument', () => {

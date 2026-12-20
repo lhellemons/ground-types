@@ -674,6 +674,40 @@ describe('result as a bare callback', () => {
     void checked
   })
 
+  it('does not take a union of array types as a bare map callback (known limit)', () => {
+    // Accepted by the owner with the broad-return break (#204).
+    // @ts-expect-error - wrap it or name the type argument
+    const bare = <T, U>(xs: T[] | U[]) => xs.map(result)
+    const wrapped = <T, U>(xs: T[] | U[]) => xs.map((x) => result(x))
+    const named = <T, U>(xs: T[] | U[]) => xs.map(result<T | U>)
+    void [bare, wrapped, named]
+  })
+
+  it('does not fit Array.from or Promise.all into a broad declared return type (known limit)', () => {
+    const from = <T>(xs: T[]): Result<unknown, Error>[] =>
+      // @ts-expect-error - name the type argument: result<unknown>
+      Array.from(xs, result)
+    const all = <T>(xs: T[]): Promise<Result<unknown, Error>[]> =>
+      // @ts-expect-error - name the type argument: result<unknown>
+      // eslint-disable-next-line @typescript-eslint/await-thenable -- under test
+      Promise.all(xs.map(result))
+    const fromNamed = <T>(xs: T[]): Result<unknown, Error>[] =>
+      Array.from(xs, result<unknown>)
+    const allNamed = <T>(xs: T[]): Promise<Result<unknown, Error>[]> =>
+      // eslint-disable-next-line @typescript-eslint/await-thenable -- under test
+      Promise.all(xs.map(result<unknown>))
+    void [from, all, fromNamed, allNamed]
+  })
+
+  it('does not chain a bare then after a wrapped one in generic code (known limit)', () => {
+    const bare = <T>(p: Promise<T>) =>
+      // @ts-expect-error - wrap the second too
+      p.then((x) => result(x)).then(result)
+    const wrapped = <T>(p: Promise<T>) =>
+      p.then((x) => result(x)).then((x) => result(x))
+    void [bare, wrapped]
+  })
+
   it('does not chain a bare result after a bare result in generic code (known limit)', () => {
     // @ts-expect-error - wrap the second: .then((x) => result(x))
     const bare = <T>(p: Promise<T>) => p.then(result).then(result)

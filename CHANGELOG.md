@@ -202,18 +202,27 @@ later is required.
   declared return. Name the type argument (`xs.map(result<unknown>)`,
   `Result.from<unknown>`), or drop the return annotation and let the helper's
   return type be inferred.
+- **Breaking:** in generic code, a bare `result` or `Result.from` no longer
+  maps a union of array types: `<T, U>(xs: T[] | U[]) => xs.map(result)` is
+  refused. Wrap it, `xs.map((x) => result(x))`, or name the type argument,
+  `xs.map(result<T | U>)`.
 - **Breaking:** in generic code, a bare `result` chained after another generic
   Result-producing step no longer compiles:
   `<T>(p: Promise<T>) => p.then(result).then(result)` is refused, and so is
   `p.then((x) => result(x)).then(result)`. Wrap the second:
   `.then((x) => result(x))`.
-- **Breaking:** exported, unannotated generic code that chains `result` four
-  or more times can get no declaration file (TS7056, only with declaration emit
-  on): four `.then` steps, such as
+- **Breaking:** exported, unannotated generic code that chains `result` can get
+  no declaration file (TS7056, only with declaration emit on). Where the limit
+  falls depends on the shape and the input. For a plain type parameter it is
+  four `.then` steps, such as
   `<T>(p: Promise<T>) => p.then(result).then((x) => result(x)).then((x) => result(x)).then((x) => result(x))`,
-  and five `.map` steps or nested calls. Annotate the return type
-  (`Promise<Result<Exclude<T, Error>, Error>>`), or name the first step's type
-  argument (`p.then(result<unknown>)`).
+  or five `.map` steps or nested calls; wider inputs, such as a union of type
+  parameters or a `Result`, reach it sooner (four `.map` steps on
+  `Result<T>[]`), and declarations grow large before it. Name the first step's
+  type argument (`p.then(result<unknown>)`), which works for every shape.
+  Annotating the return type (`Promise<Result<Exclude<T, Error>, Error>>`)
+  also works for a plain type parameter, but widens the error arm to `Error`
+  and can fail for a union input.
 - **Breaking:** a bare `result` no longer takes a nested promise:
   with `p: Promise<Promise<number>>`, `p.then(result)` is refused. Resolve it
   first: `Promise.resolve(p).then(result)`.

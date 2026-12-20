@@ -113,8 +113,8 @@ export type ErrorArmFor<E extends Error> = [E][E extends unknown ? 0 : never]
  * an `Error` (an object type, `unknown`) keeps a plain `Error` in the
  * error arm; only a primitive, `null` or `undefined` contributes none.
  * With explicit type arguments, `result<T, E>` names both arms.
- * Passed bare as a callback to `map` or `then` on a concrete type that is not a
- * Promise
+ * Passed bare as a callback to `map` on a single array type or `then` on
+ * a single promise type, of a concrete type that is not itself a Promise
  * (`values.map(result)`), it infers and checks like a direct call; the
  * exceptions are listed in docs/adr/0001-unboxed-maybe-and-result.md.
  */
