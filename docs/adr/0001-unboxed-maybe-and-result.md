@@ -555,15 +555,19 @@ owner accepted is the explicit list after these entries:
   types (`p.then(result<T | U>)`);
 - exported, unannotated generic code chaining `result` can get no declaration
   file (TS7056), at a length that depends on the shape and the input: four
-  `.then` steps or five `.map` or nested steps for a plain type parameter,
-  fewer for wider inputs such as a union of type parameters or `Result`s.
+  `.then` steps or five `.map` or nested steps for a plain type parameter.
+  Wider inputs such as a union of type parameters or `Result`s can reach the
+  limit sooner.
   Against 0.4.0, four `.map` steps on `Result<T>[]` lose a declaration; four on
   `(T | U | V | W)[]` lose none, since 0.4.0 failed there too (TS4023). Name
   the type argument on every step (`result<unknown>`), which holds at any
-  length and widens the arms to `unknown` and `Error`; naming only the first
-  step's reaches two steps further, and an annotated return type widens the
-  error arm, can fail for a union input and does not hold for long nested
-  calls (TS2590).
+  length and widens the arms to `unknown` and `Error`. If the input can
+  contain `null`, `undefined` or `void`, include those types explicitly in the
+  return type. As described above, `result<unknown>` can return a nullish
+  value that its declared type cannot represent. For a plain type parameter,
+  naming only the first step's type argument reaches two steps further. An
+  annotated return type widens the error arm, can fail for a union input and
+  does not hold for long nested calls (TS2590).
 
 The owner accepted as documented breaks, each with its migration: the
 one-type-argument form (instantiation expressions follow it), the contradictory
