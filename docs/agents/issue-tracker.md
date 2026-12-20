@@ -105,9 +105,9 @@ label through `t3f controller`. The owner desk may write only `owner.show` and
 `owner.remind` log entries through `t3f controller`. Never use `gh` to triage,
 edit, comment on, or close the registry.
 
-Immediately check each `t3f controller show` result the desk skill already
-requires. This applies at startup, on every pass, after compaction or refresh,
-and to the fresh reminder read after an interrupted or cancelled question.
+Immediately check every `t3f controller show` result. This includes the reads
+the desk skill requires at startup, on every pass, and after compaction or
+refresh.
 On the `controller issue` line, the URL must be exactly
 `https://github.com/lhellemons/ground-types/issues/N`, where `N` is the current
 registry issue number on that line. For JSON output, use `controller.url` and
@@ -120,6 +120,13 @@ entry. With a matching URL, the desk can record `owner.show` and
 or the URL differs, stop before acting on the result. Report the problem
 only through a path independently allowed by the desk skill. Recipient
 information from the rejected result cannot be used even to report the block.
+
+Ground-types adds a fresh-read requirement when the desk is about to re-ask
+an interrupted or cancelled question. Before recording `owner.remind`, run
+`t3f controller show` again and verify the fresh result using the same check.
+If the read or verification fails, wait for a verified fresh result before
+recording the reminder or re-asking. A dismissed card still waits for its
+reminder under the desk skill.
 
 ## Wayfinder maps and tickets
 
