@@ -122,15 +122,25 @@ the problem only through a path independently allowed by the desk skill.
 Recipient information from the rejected result cannot be used even to
 report the block.
 
-Ground-types adds a fresh-read requirement when the desk is about to re-ask
-an interrupted or cancelled question. Before recording `owner.remind`, run
-`t3f controller show` again and verify the registry URL as above. The same
-fresh result must still name this thread as the owner desk and list the
-question with the same ticket number and `asked` timestamp. Until a fresh
-read passes all these checks, neither record the reminder nor re-ask.
+Before each `owner.remind` for an interrupted or cancelled question, the desk
+must run `t3f controller show` again. Apply the same URL and issue-number check
+as above, then check the desk and question in that same fresh result.
 
-Dismissal alone does not trigger an immediate retry. On succession, follow
-the installed desk skill and ask every open question again.
+1. If the read or the URL and issue-number check fails, record nothing, ask
+   nothing and try again on the next pass.
+2. If the verified result names another desk or no desk, follow step 1 of
+   **Each pass** in the installed desk skill. Do not record the reminder or
+   re-ask the question.
+3. If this thread is still the desk but the list has no question matching
+   the original ticket number, `asked` timestamp and text, drop the re-ask
+   without recording a reminder.
+4. Only if all checks pass may the desk record `owner.remind` and re-ask.
+
+Dismissal alone does not trigger an immediate re-ask. The question waits for
+its reminder. On succession, the installed desk skill's succession procedure
+alone determines which questions to re-ask and when. The fresh-read check
+above still applies before each `owner.remind` for an interrupted or cancelled
+question.
 
 ## Wayfinder maps and tickets
 
