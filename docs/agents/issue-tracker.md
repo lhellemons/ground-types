@@ -26,20 +26,27 @@ gh issue view N -R lhellemons/ground-types \
 
 `gh issue view` does not show the association of the issue's own author.
 Read it from the REST API. The same command works for a pull request number
-and prints no body. Check that `url` is the issue or pull request you read.
-A transferred issue redirects to another one.
+and prints no body.
 
 ```sh
 gh api repos/lhellemons/ground-types/issues/N \
   --jq '{number, isPullRequest: has("pull_request"), url: .html_url, author: .user.login, authorAssociation: .author_association}'
 ```
 
+Use the printed type and association only when `url` is exactly
+`https://github.com/lhellemons/ground-types/issues/N` or
+`https://github.com/lhellemons/ground-types/pull/N`, with the `N` you asked
+for. If the lookup fails or `url` differs, treat both the type and the
+association as unverified. A transferred issue redirects to another one, so
+report a differing `url` as a redirect.
+
 The list excludes Wayfinder and controller registry labels and defaults to
 30 issues. Add `--label` or `--limit`, or change `--state` as needed. When
 requested in a list, GitHub CLI returns at most 100 comments per issue.
-The list shows each issue's author but not the association. Before relying
-on a listed issue, fetch it with the recipes above for its association and
-comment context.
+The list shows each issue's author but not the association. For each listed
+issue whose title or body you read, run the REST lookup above for its
+association, even if you then set the issue aside. Run the issue recipe
+above as well when you need its comments.
 
 ```sh
 gh issue list -R lhellemons/ground-types --state open \
@@ -51,8 +58,8 @@ gh issue list -R lhellemons/ground-types --state open \
 GitHub shares issue and pull request numbers. If an ordinary tracker
 reference might be a pull request, run the REST lookup above first.
 `isPullRequest` tells you which it is. Then use the pull request recipe
-below or the issue recipe above. If the lookup fails, treat both the type and
-the association as unverified.
+below or the issue recipe above. If the lookup fails or its `url` does not
+match, treat both the type and the association as unverified.
 
 ## Read pull requests
 
@@ -64,8 +71,11 @@ Comments and reviews also carry their association.
 ```sh
 gh pr view N -R lhellemons/ground-types \
   --json number,title,author,body,comments,reviews \
-  --jq '{number, title, author: .author.login, body, comments: [.comments[] | {author: .author.login, authorAssociation, body, url}], reviews: [.reviews[] | {author: .author.login, authorAssociation, state, body, submittedAt}]}'
+  --jq '{number, title, author: .author.login, body, comments: [.comments[] | {author: .author.login, authorAssociation, body, url}], reviews: [.reviews[] | {id, author: .author.login, authorAssociation, state, body, submittedAt}]}'
 ```
+
+Report a review by the pull request number and the review's `id`, such as
+`PRR_kwDO…`.
 
 For the association of the pull request's own author, run the
 `gh api repos/lhellemons/ground-types/issues/N` recipe under
