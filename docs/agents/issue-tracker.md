@@ -43,8 +43,8 @@ it refers to an ordinary issue.
 
 ## Write to the ordinary issue tracker
 
-Use these recipes for publishing and updating ordinary issues. Controller
-and desk work follows the [Controller and owner desk restrictions](#controller-and-owner-desk).
+Use these recipes for publishing and updating ordinary issues.
+Before any registry write, see [Controller and owner desk](#controller-and-owner-desk).
 For every write that takes a body, use `--body-file -` with a quoted heredoc or use
 `--body-file` with a prepared file. Keep tracker text out of shell
 interpolation and command construction.
