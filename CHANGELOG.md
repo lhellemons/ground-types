@@ -253,13 +253,15 @@ later is required.
   `p.then((x) => result(x)).then(result)`. Wrap the second:
   `.then((x) => result(x))`.
 - **Breaking:** exported, unannotated generic code that chains `result` can get
-  no declaration file (TS7056, only with declaration emit on). Where the limit
-  falls depends on the shape and the input. For a plain type parameter it is
+  no declaration file (TS7056, only with `declaration` on, `--noEmit`
+  included). Where the limit falls depends on the shape and the input. For a plain type parameter it is
   four `.then` steps, such as
   `<T>(p: Promise<T>) => p.then(result).then((x) => result(x)).then((x) => result(x)).then((x) => result(x))`,
   or five `.map` steps or nested calls; wider inputs, such as a union of type
-  parameters or a `Result`, reach it sooner (four `.map` steps on
-  `Result<T>[]`), and declarations grow large before it. Name the type argument
+  parameters or a `Result`, reach it sooner, and declarations grow large before
+  it. Against 0.4.0, four `.map` steps on `Result<T>[]` lose a declaration that
+  0.4.0 emitted; four on a union such as `(T | U | V | W)[]` lose none, since
+  0.4.0 could not emit that one either (TS4023). Name the type argument
   on every step (`p.then(result<unknown>).then(result<unknown>)`,
   `result<unknown>(result<unknown>(x))`), which holds at any length and widens
   the value arm to `unknown` and the error arm to `Error`. Naming only the
@@ -277,17 +279,23 @@ later is required.
   `<T, U, V, W>(p: Promise<T | U | V | W>) => p.then(result).then((x) => result(x)).then((x) => result(x)).then((x) => result(x)).then((x) => result(x)).then((x) => result(x))`
   is refused. Name the type argument on every step:
   `p.then(result<unknown>).then((x) => result<unknown>(x))`, and so on.
-- A bare `result` takes no promise or promise-like nested around a concrete
-  value type, as in 0.4.0: with `p` a `Promise<Promise<number>>`,
+- A bare `result` can refuse a promise or promise-like nested in a promise, as
+  in 0.4.0: with `p` a `Promise<Promise<number>>`,
   `Promise<PromiseLike<number>>` or `Promise<number | Promise<number>>`,
-  `p.then(result)` is refused (TS2345).
-  The unreleased overload signatures accepted it; this release keeps the 0.4.0
-  limit. Resolve it first: `Promise.resolve(p).then(result)`.
-- A bare `result` passed to `flatMap` on arrays of a concrete value type such
-  as `number` does not compile, as in 0.4.0: `[[1, 2], [3]].flatMap(result)`
-  is refused (TS2345), because `flatMap` infers `number` and the callback may return
-  `Failure<number[], Error>`. The unreleased overload signatures accepted it.
-  Name the element type: `.flatMap<number | Error>(result)`.
+  `p.then(result)` is refused (TS2345), because `then` infers the callback's
+  return from the inner `number` and the `Failure` arm does not fit it. It
+  compiles where the callback's whole return type fits the return `then`
+  infers, as with an inner `unknown` or `{ toString(): string }`.
+  The unreleased overload signatures accepted the refused forms; this release
+  keeps the 0.4.0 limit. Resolve it first: `Promise.resolve(p).then(result)`.
+- A bare `result` passed to `flatMap` on an array of arrays can fail to
+  compile, as in 0.4.0: `[[1, 2], [3]].flatMap(result)` is refused (TS2345),
+  because `flatMap` infers `number` and the callback may return
+  `Failure<number[], Error>`. It compiles where the callback's whole return
+  type fits the return `flatMap` infers, as with `unknown[][]` or
+  `{ toString(): string }[][]`. The unreleased overload signatures accepted the
+  refused form. Name the element type:
+  `.flatMap<number | Error>(result)`.
 - **Breaking:** generic code over an `E extends Error` can no longer give a
   bare `result`, or what `result` or `Result.from(x).unbox()` returns, a
   declared type that names `E` as the error arm. 0.4.0 compiled it; it is now

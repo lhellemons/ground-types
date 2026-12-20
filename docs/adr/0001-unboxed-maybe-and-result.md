@@ -490,11 +490,13 @@ owner accepted is the explicit list after these entries:
 - an instantiation expression follows the direct call:
   `ReturnType<typeof result<number>>` is `Result<number, never>` (name the
   error type: `typeof result<number, Error>`);
-- a bare `result` takes no promise or promise-like nested around a concrete
-  value type
-  (`Promise<Promise<number>>`, `Promise<PromiseLike<number>>`,
-  `Promise<number | Promise<number>>`; `Promise.resolve(p).then(result)`
-  does), as on 0.4.0 (TS2345); the overload pair had lifted this limit;
+- a bare `p.then(result)` is refused on `Promise<Promise<number>>`,
+  `Promise<PromiseLike<number>>` and `Promise<number | Promise<number>>`, as
+  on 0.4.0 (TS2345): the `Failure` arm does not fit the callback return that
+  `then` infers from the inner `number`. It compiles where the callback's whole
+  return type fits that inferred return, as with an inner `unknown` or
+  `{ toString(): string }`. The overload pair had lifted this
+  limit (`Promise.resolve(p).then(result)` works on the refused forms);
 - a long chain of `result`, `then` or `map`,
   with inferred type arguments over a generic input can fail to type-check
   (TS2590), exported or not, after tens of seconds: six steps over a union of
@@ -503,9 +505,11 @@ owner accepted is the explicit list after these entries:
 - an explicit first type argument holding an `Error` member now leaves it out
   of the value arm: `result<number | Invalid, Error>(x)` is
   `Result<number, Error>`;
-- a bare `flatMap(result)` on arrays of a concrete value type such as `number`
-  does not compile, as on 0.4.0 (TS2345); the overload pair had lifted this
-  limit (name the element type: `.flatMap<number | Error>(result)`);
+- a bare `flatMap(result)` on `number[][]` does not compile, as on 0.4.0
+  (TS2345), for the same reason; it compiles where the callback's whole return
+  type fits the return `flatMap` infers, as on `unknown[][]` or
+  `{ toString(): string }[][]`. The overload pair had lifted this limit (name
+  the element type: `.flatMap<number | Error>(result)`);
 - in generic code, a bare `result` chained after another generic
   Result-producing step no longer compiles
   (`p.then(result).then(result)`, and `p.then((x) => result(x)).then(result)`;
@@ -552,7 +556,9 @@ owner accepted is the explicit list after these entries:
 - exported, unannotated generic code chaining `result` can get no declaration
   file (TS7056), at a length that depends on the shape and the input: four
   `.then` steps or five `.map` or nested steps for a plain type parameter,
-  fewer for wider inputs such as a union of type parameters or `Result`s. Name
+  fewer for wider inputs such as a union of type parameters or `Result`s.
+  Against 0.4.0, four `.map` steps on `Result<T>[]` lose a declaration; four on
+  `(T | U | V | W)[]` lose none, since 0.4.0 failed there too (TS4023). Name
   the type argument on every step (`result<unknown>`), which holds at any
   length and widens the arms to `unknown` and `Error`; naming only the first
   step's reaches two steps further, and an annotated return type widens the
