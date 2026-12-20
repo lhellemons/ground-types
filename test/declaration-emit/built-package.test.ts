@@ -258,24 +258,37 @@ import type { Result } from '@lhellemons/ground-types/result'
       })
     })
 
-    it('emits long chains with an annotated return type or a named first type argument', () => {
-      const then = 'Promise<Result<Exclude<T, Error>, Error>>'
-      const list = 'Result<Exclude<T, Error>, Error>[]'
-      const text = `${header}
+    const then = 'Promise<Result<Exclude<T, Error>, Error>>'
+    const list = 'Result<Exclude<T, Error>, Error>[]'
+    const migrations = [
+      {
+        by: 'an annotated return type',
+        last: 'annotatedMap6',
+        code: `
 export const annotated4 = <T>(p: Promise<T>): ${then} => p${arrows(4)}
 export const annotated5 = <T>(p: Promise<T>): ${then} =>
   p.then(result)${arrows(4)}
 export const annotatedMap6 = <T>(xs: T[]): ${list} => xs${maps(6)}
+`,
+      },
+      {
+        by: 'a named first type argument',
+        last: 'namedMap6',
+        code: `
 export const named4 = <T>(p: Promise<T>) =>
   p.then(result<unknown>)${arrows(3)}
 export const named5 = <T>(p: Promise<T>) =>
   p.then(result<unknown>)${arrows(4)}
 export const namedMap6 = <T>(xs: T[]) => xs.map(result<unknown>)${maps(5)}
-`
-      const emitted = compile({ 'migrated.ts': text }, true)
+`,
+      },
+    ]
+
+    it.each(migrations)('emits long chains with $by', ({ last, code }) => {
+      const emitted = compile({ 'migrated.ts': `${header}${code}` }, true)
       expect(emitted.diagnostics).toEqual([])
       const declarations = emitted.declarations['migrated.d.ts'] ?? ''
-      expect(declarations).toContain('namedMap6')
+      expect(declarations).toContain(last)
       expect(
         compile({ 'migrated.d.ts': declarations }, false).diagnostics,
       ).toEqual([])

@@ -1,6 +1,6 @@
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
 import ts from 'typescript'
 
 /**
@@ -256,6 +256,10 @@ function compile(
 }
 
 describe('declaration emit for a consumer', { timeout: 30_000 }, () => {
+  /* The tests compile synchronously; a timer turn before each lets the
+     worker answer Vitest's RPC on a slow runner (see built-package.test.ts). */
+  beforeEach(() => new Promise<void>((done) => setTimeout(done, 0)))
+
   it('writes a narrowed Success as SuccessMarkers, and a narrowed Failure as FailureMarkers', () => {
     const { diagnostics, declarations } = compile(true)
     expect(diagnostics).toEqual([])
