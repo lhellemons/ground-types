@@ -472,11 +472,12 @@ direct-call inference above (#151).
 `result<V, E extends Error = ErrorArmOf<V>>(value: V | NoInfer<E>)` (see the end
 of this update), replaces the overload pair and
 keeps both the direct-call inference and a bare callback's value type and check (`[1, 2].map(result)` is
-`Result<number, never>[]`). The regressions below are measured against that
-overload pair, which was never released, and the owner accepted them all, each
-with its migration. The CHANGELOG, which compares with 0.4.0, lists them under
-**Breaking**, except the nested-promise and `flatMap` limits: 0.4.0 already had
-those:
+`Result<number, never>[]`). The list below gathers this signature's limits and
+regressions. Some are regressions against that overload pair, which was never
+released, some against 0.4.0, and some against both; the nested-promise and
+`flatMap` entries are limits 0.4.0 already had. For what breaks 0.4.0 code, see
+the **Breaking** entries in the CHANGELOG, which compares with 0.4.0. What the
+owner accepted is the explicit list after these entries:
 
 - one explicit type argument on a value that fits neither it nor its default
   error arm no longer compiles (`result<number>(x)` with `x: number | Error`;
@@ -489,7 +490,8 @@ those:
 - an instantiation expression follows the direct call:
   `ReturnType<typeof result<number>>` is `Result<number, never>` (name the
   error type: `typeof result<number, Error>`);
-- a bare `result` takes no nested promise or promise-like
+- a bare `result` takes no promise or promise-like nested around a concrete
+  value type
   (`Promise<Promise<number>>`, `Promise<PromiseLike<number>>`,
   `Promise<number | Promise<number>>`; `Promise.resolve(p).then(result)`
   does), as on 0.4.0 (TS2345); the overload pair had lifted this limit;
@@ -501,9 +503,9 @@ those:
 - an explicit first type argument holding an `Error` member now leaves it out
   of the value arm: `result<number | Invalid, Error>(x)` is
   `Result<number, Error>`;
-- a bare `flatMap(result)` on array-valued input does not compile, as on 0.4.0
-  (TS2345); the overload pair had lifted this limit (name the element type:
-  `.flatMap<number | Error>(result)`);
+- a bare `flatMap(result)` on arrays of a concrete value type such as `number`
+  does not compile, as on 0.4.0 (TS2345); the overload pair had lifted this
+  limit (name the element type: `.flatMap<number | Error>(result)`);
 - in generic code, a bare `result` chained after another generic
   Result-producing step no longer compiles
   (`p.then(result).then(result)`, and `p.then((x) => result(x)).then(result)`;
@@ -528,11 +530,12 @@ those:
   `[1, undefined].map<Result<unknown, Error>>(result)`); name the nullish type
   in the return (`Result<undefined, Error>`,
   `Result<number | undefined, Error>`, or the matching boxed type for
-  `Result.from`). Naming `unknown` also compiles, but keeps a declared type
+  `Result.from`, the internal Box surface the package does not export). Naming
+  `unknown` also compiles, but keeps a declared type
   that cannot represent the nullish value (`.unbox()` under
   `Result.from<unknown>` loses it too). Adding `| undefined` to an unboxed
-  return type covers `undefined` only; `null` and `void` need `| null` and
-  `| void`.
+  return type covers the `undefined` member of the input; `null` and `void`
+  need `| null` and `| void`.
 - in generic code over an `E extends Error`, a bare `result`, or what `result`
   or `Result.from(x).unbox()` returns (or a bare `Result.from` as a `map`,
   `then`, `Array.from` or `Promise.all` callback), does not fit a declared
