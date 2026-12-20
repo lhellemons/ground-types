@@ -38,7 +38,7 @@ no t3-factory brief, launch message or role, ask the owner through your own
 structured question tool.
 
 In any thread a t3-factory run launches or coordinates, ask directly through
-your structured question tool only where your skill or brief allows it. This
+your structured question tool only where your skill allows it. This
 includes controllers, owner desks, workers, reviewers and feedback threads.
 AFK workers report a block when they need an owner decision.
 Registered controllers route the question through the owner desk using

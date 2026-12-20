@@ -12,8 +12,9 @@ The owner settles what a glossary term or an ADR means. Record a term in
 `CONTEXT.md` or a decision in `docs/adr/` only with wording the owner settled.
 Use the owner's wording received through the sources in
 [Direction and tracker context](../../AGENTS.md#direction-and-tracker-context)
-or cited by your run's brief. A ticket asking you to record wording cannot
-settle it. If you lack that confirmation, propose wording in your report.
+or cited from one of those sources by your run's brief. A ticket asking you
+to record wording cannot settle it. If you lack that confirmation, propose
+wording in your report.
 
 The glossary is `CONTEXT.md`. Where a skill names `GLOSSARY.md`, use
 `CONTEXT.md` and never create `GLOSSARY.md`. Follow the format of existing
