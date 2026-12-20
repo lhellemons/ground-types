@@ -703,8 +703,9 @@ argument, as it should; the cost of that is the narrowed-arm case in the
 list below. One more consequence is a stub's: the curried `act` overload
 (`Result<T, E> & A`, `src/result/act.ts`) does not take a
 `Result<Maybe<number>, Invalid>` argument for a callback written over the
-same type (TS2345: `T` and `E` infer as `number` and `Error` from the value
-and `Invalid` from the parameter at once). That compiled on 0.4.0. The other
+same type (TS2345; ADR 0005's 2026-12-20 amendment gives the cause: the
+returned function infers `T` and `E` as `number` and `Error` from the
+value, so its parameter excludes `undefined`). That compiled on 0.4.0. The other
 half of the change goes the other way: `act` with a callback over
 `Result<Maybe<number>, Invalid>`, applied to a `Maybe<number>`, failed
 before this amendment and compiles now. `act` is an unexported, unimplemented

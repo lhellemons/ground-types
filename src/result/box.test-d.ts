@@ -59,6 +59,8 @@ declare class Other extends Error {
 }
 declare function load(): { id: number }
 declare const primitiveUnion: string | number
+declare const booleanInput: boolean
+declare const other: Other
 declare const voidReturning: () => void
 declare const unknownInput: unknown
 declare const voidInput: void
@@ -144,8 +146,9 @@ describe('ways in', () => {
     expectTypeOf(
       Result.success<{ id: number }>(new Other()).unbox(),
     ).toEqualTypeOf<typeof widened>()
-    // any passes, the documented exception
-    Result.success(JSON.parse('0'))
+    // any passes, the documented exception, and stays any as in success
+    expectTypeOf(success(JSON.parse('0'))).toBeAny()
+    expectTypeOf(Result.success(JSON.parse('0')).unbox()).toBeAny()
   })
 
   it("NotPossiblyAnErrorBox's wording is pinned, and it passes what success passes", () => {
@@ -267,8 +270,20 @@ describe('box: the way in for a Result in hand (#51)', () => {
     >()
     // @ts-expect-error — no overload takes an unknown value
     Result.box(unknownInput)
-    // @ts-expect-error — nor a union of primitives, which from takes
+    // @ts-expect-error — nor some unions of primitives, which from takes
     Result.box(primitiveUnion)
+    // …while others compile, held like a primitive
+    expectTypeOf(Result.box(booleanInput).unbox()).toEqualTypeOf<
+      ResultIndex<boolean, Error>
+    >()
+    // A concrete Error subclass keeps its own subclass in the Failure arm,
+    // where from holds it with a never value type.
+    expectTypeOf(Result.box(other).unbox()).toEqualTypeOf<
+      Failure<Other, Other>
+    >()
+    expectTypeOf(Result.from(other).unbox()).toEqualTypeOf<
+      Failure<never, Other>
+    >()
     expectTypeOf(Result.from(primitiveUnion).unbox()).toEqualTypeOf<
       ResultIndex<string | number, never>
     >()
@@ -395,6 +410,17 @@ describe('fan-in: collect and attempt are static ways in, at parity with /result
     expectTypeOf(Result.collect(load()).unbox()).toEqualTypeOf<typeof whole>()
   })
 
+  it('a parts object typed to fit an Error subclass reaches build, as with result/collect (inherited limit)', () => {
+    const built = collect(load(), (p) => ({ got: Object.keys(p) }))
+    void built
+    expectTypeOf(
+      Result.collect(load(), (p) => ({ got: Object.keys(p) })).unbox(),
+    ).toEqualTypeOf<typeof built>()
+    expectTypeOf(
+      Result.collect(load(), (p) => ({ got: Object.keys(p) })).unbox(),
+    ).toEqualTypeOf<Success<{ got: string[] }, never>>()
+  })
+
   it('a body returning a type an Error subclass fits puts a Failure in the value arm, as result/attempt does (inherited limit)', () => {
     const direct = attempt((_: Take<Err<1>>) => load())
     void direct
@@ -404,6 +430,15 @@ describe('fan-in: collect and attempt are static ways in, at parity with /result
     expectTypeOf(
       Result.attempt((_: Take<Err<1>>) => load()).unbox(),
     ).toEqualTypeOf<ResultIndex<{ id: number }, Err<1>>>()
+    // A void body passes the body guard too, as with result/attempt.
+    const voidBody = attempt((_: Take<Err<1>>) => voidReturning())
+    void voidBody
+    expectTypeOf(
+      Result.attempt((_: Take<Err<1>>) => voidReturning()).unbox(),
+    ).toEqualTypeOf<typeof voidBody>()
+    expectTypeOf(
+      Result.attempt((_: Take<Err<1>>) => voidReturning()).unbox(),
+    ).toEqualTypeOf<ResultIndex<void, Err<1>>>()
   })
 
   it("the contextual take refuses a part whose error is outside the attempt's E", () => {

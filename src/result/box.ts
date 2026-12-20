@@ -101,9 +101,13 @@ class ResultBox<R> {
    * Exactness is promised for a `Result` only. A raw value may compile
    * and is then held as a `Result` of itself with an `Error` arm:
    * `Result.box(5)` holds `Result<5, Error>` where `Result.from(5)` holds
-   * `Result<number, never>`, and an object or `void` value is held as
-   * `from` holds it. An `unknown` value or a union of primitives
-   * (`string | number`) does not compile; use `from` for a raw value. A `Success` narrowed out of a `Result` whose value type has
+   * `Result<number, never>`. A non-`Error` object such as `{ id: string }`
+   * and a `void` value are held as `from` holds them. A concrete `Error`
+   * subclass is held as a `Failure` of itself: `Result.box(other)` holds
+   * `Failure<Other, Other>` where `from` holds `Failure<never, Other>`. An
+   * `unknown` value and some unions (`string | number`) do not compile,
+   * while others (`boolean`) do; use `from` for a raw value. A `Success`
+   * narrowed out of a `Result` whose value type has
    * a nullish member is held with that whole value type
    * (docs/adr/0005-box-classes.md). `Result` has the only `box`.
    */
@@ -164,12 +168,16 @@ class ResultBox<R> {
    * contract. The Box holds the first `Failure` among the parts, or a
    * `Success` holding the parts with every member unboxed. With `build`,
    * `build` runs on those unboxed parts and the Box holds what it returns,
-   * a plain value or a `Result`. A part, the parts object itself, or a
-   * `build` return whose type an `Error` subclass fits (`object`, an
-   * object type such as `{ id: number }`) can carry a `Failure` outside
-   * the held error arm: the type puts it in the value arm, while at run
-   * time it is still a `Failure`. Give parts and `build` types no `Error`
-   * fits. {@link attempt} is the imperative counterpart.
+   * a plain value or a `Result`. A part, or a `build` return, whose type
+   * an `Error` subclass fits (`object`, an object type such as
+   * `{ id: number }`) can carry a `Failure` outside the held error arm:
+   * the type puts it in the value arm, while at run time it is still a
+   * `Failure`. A parts object of such a type that is an `Error` is a
+   * `Failure` at run time without `build`, while the type holds a
+   * `Success`; with `build`, `build` receives the `Error` as its parts and
+   * the Box holds what `build` returns, the `Failure` lost. Give parts and
+   * `build` types no `Error` fits, or typed `Result`s, whose declared error
+   * arm holds the `Failure`. {@link attempt} is the imperative counterpart.
    */
   static collect<P extends Parts & CollectGuard<P>>(
     parts: P,
@@ -194,10 +202,12 @@ class ResultBox<R> {
    * docblock is the full contract. The Box holds the `Failure` that this
    * attempt's own `take` met, or the body's value as a `Success`; a leave
    * of another attempt's `take`, and any other throw, passes through. A
-   * part handed to `take`, or a body return, whose type an `Error`
-   * subclass fits (`object`, `void`, an object type such as
-   * `{ id: number }`) can carry a `Failure` outside `E`: the type puts it
-   * under `E` or in the value arm, while at run time it is still a
+   * part handed to `take` whose type an `Error` subclass fits (`object`,
+   * `void`) can carry a `Failure` outside `E`: the type puts it under `E`,
+   * while at run time it is a `Failure` of another error. A body return
+   * whose type an `Error` subclass fits (`void`, an object type such as
+   * `{ id: number }`; an `object` return is refused) can carry a `Failure`
+   * the type puts in the value arm, while at run time it is still a
    * `Failure`. Hand `take` typed Results and return a type no `Error`
    * fits. {@link collect} is the declarative counterpart.
    */

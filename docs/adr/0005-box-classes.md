@@ -601,8 +601,14 @@ that returns it without calling `take`
 number }, Invalid>`), and a `collect` part or parts object of that type
 with no `build` (`Result.collect({ part: load() })` and
 `Result.collect(load())` hold a `Success` with no error arm); the free
-functions return the `Other` as a `Failure` in each. Both docblocks say
-so in usage terms. Changing any of these is a change to `/result` and
+functions return the `Other` as a `Failure` in each. With a `build`, the
+whole parts object loses the `Failure` at run time too: `build`
+receives the `Other` as its parts, so `Result.collect(load(), (p) => ({
+got: Object.keys(p) }))` holds `Success<{ got: string[] }, never>` and,
+as the free `collect` does, returns a `Success`. The kinds differ by
+place: `take` accepts an `object` or `void` part but refuses `{ id:
+number }`, while a body may return `void` or `{ id: number }` but not
+`object`. Both docblocks say so in usage terms. Changing any of these is a change to `/result` and
 the Box together, and goes to #229 for `collect`'s `build`.
 
 **`/best-effort` gets no Box** (from #65 and #117, ADR 0006). The Box
@@ -631,7 +637,8 @@ pinned, and the curried `act` fix above. Not an owner decision but a
 consequence of delegating: where the Result Box's guards, asserts and
 statics delegate to `/result`, they inherit its existing contracts,
 `internal/is-error` and its realm boundary included, and `collect` and
-`attempt` inherit the limits above at today's parity; the joint fix of
+`attempt` inherit the limits above at today's parity, the whole parts
+object handed to `collect` with a `build` included; the joint fix of
 the free `collect` and the Box for a wide `build` is #229's, not
 #225's. Neither part changes a pinned
 signature without an amendment. The Boxes stay
