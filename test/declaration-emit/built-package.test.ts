@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process'
+import { execFile, execFileSync } from 'node:child_process'
 import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
@@ -277,18 +277,45 @@ void check
 export {}
 `
 
-      it('cannot check the unnamed chain (known limit)', () => {
-        const { diagnostics } = compile(
-          { 'union.ts': chain('result', 'result') },
-          false,
-        )
-        expect(diagnostics.length).toBeGreaterThan(0)
-        for (const d of diagnostics) expect(d).toContain('union.ts TS2590')
+      /* In a child `tsc`, awaited: a check of seconds in-process is one
+         unbroken stretch of the worker, several times longer under coverage
+         on a slow runner. */
+      const check = (name: string, text: string) => {
+        writeFileSync(join(work, name), text)
+        const flags = [
+          '--noEmit',
+          '--strict',
+          '--target',
+          'es2022',
+          '--module',
+          'nodenext',
+          '--moduleResolution',
+          'nodenext',
+          '--lib',
+          'es2022,dom',
+        ]
+        return new Promise<string>((done) => {
+          execFile(
+            process.execPath,
+            [tsc, ...flags, name],
+            { cwd: work },
+            (_error, stdout) => {
+              done(stdout)
+            },
+          )
+        })
+      }
+
+      it('cannot check the unnamed chain (known limit)', async () => {
+        const out = await check('unnamed.ts', chain('result', 'result'))
+        const codes = out.match(/error TS\d+/g) ?? []
+        expect(codes.length).toBeGreaterThan(0)
+        for (const code of codes) expect(code).toBe('error TS2590')
       })
 
-      it('checks once every step names its type argument', () => {
+      it('checks once every step names its type argument', async () => {
         const text = chain('result<unknown>', 'result<unknown>')
-        expect(compile({ 'union.ts': text }, false).diagnostics).toEqual([])
+        expect(await check('named.ts', text)).toBe('')
       })
     })
 
