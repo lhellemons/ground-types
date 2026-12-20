@@ -13,8 +13,14 @@ import {
   success,
   tryCatch,
 } from './index.js'
-import type { ErrorArmOf } from './internal.js'
-import type { Failure, NotPossiblyAnError, Result, Success } from './index.js'
+import type {
+  ErrorArmFor,
+  ErrorArmOf,
+  Failure,
+  NotPossiblyAnError,
+  Result,
+  Success,
+} from './index.js'
 import { definePrimitiveValueObject } from '../value-object/index.js'
 import type { Branded } from '../brand/index.js'
 
@@ -595,27 +601,31 @@ describe('result as a bare callback', () => {
     void [lift, liftBoth]
   })
 
-  it('spells the default error arm as ErrorArmOf does', () => {
-    // The signature writes the default out (it cannot name the module-private
-    // alias in a built consumer's declarations), so pin the two as one.
+  it('exports the error-arm types result and Result.from are written with', () => {
+    // An independent statement of the two conditionals, so that a change to
+    // the public types shows here.
+    type Arm<V> = V extends Error
+      ? V
+      : V extends string | number | boolean | bigint | symbol | null | undefined
+        ? never
+        : Error
+    expectTypeOf<ErrorArmOf<number | Invalid>>().toEqualTypeOf<
+      Arm<number | Invalid>
+    >()
+    expectTypeOf<ErrorArmOf<unknown>>().toEqualTypeOf<Arm<unknown>>()
+    expectTypeOf<ErrorArmOf<{ code: string } | undefined>>().toEqualTypeOf<
+      Arm<{ code: string } | undefined>
+    >()
+    expectTypeOf<ErrorArmOf<string | undefined>>().toEqualTypeOf<
+      Arm<string | undefined>
+    >()
+    expectTypeOf<ErrorArmFor<Invalid | RangeError>>().toEqualTypeOf<
+      Invalid | RangeError
+    >()
+    expectTypeOf<ErrorArmFor<never>>().toEqualTypeOf<never>()
     const mixed = null as unknown as number | Invalid
     expectTypeOf(result(mixed)).toEqualTypeOf<
-      Result<number, ErrorArmOf<number | Invalid>>
-    >()
-    const unknownValue: unknown = null
-    expectTypeOf(result(unknownValue)).toEqualTypeOf<
-      Result<unknown, ErrorArmOf<unknown>>
-    >()
-    const shaped = null as unknown as { code: string } | undefined
-    expectTypeOf(result(shaped)).toEqualTypeOf<
-      Result<
-        { code: string } | undefined,
-        ErrorArmOf<{ code: string } | undefined>
-      >
-    >()
-    const primitive = null as unknown as string | undefined
-    expectTypeOf(result(primitive)).toEqualTypeOf<
-      Result<string | undefined, ErrorArmOf<string | undefined>>
+      Result<number, ErrorArmFor<ErrorArmOf<number | Invalid>>>
     >()
   })
 

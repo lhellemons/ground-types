@@ -83,6 +83,28 @@ export type Failure<T, E extends Error = Error> = E & FailureMarkers<T, E>
 export type Result<T, E extends Error = Error> = Success<T, E> | Failure<T, E>
 
 /**
+ * The error arm {@link result} and the Result Box's `from` infer from a
+ * value's type `V`: each `Error` member of `V` as itself, nothing for a
+ * member that provably holds no `Error` (a primitive, branded or not, `null`
+ * or `undefined`), and `Error` for every other member. It is the default of
+ * their `E`, which {@link ErrorArmFor} turns into the error arm of the
+ * returned {@link Result}.
+ */
+export type ErrorArmOf<V> = V extends Error
+  ? V
+  : V extends string | number | boolean | bigint | symbol | null | undefined
+    ? never
+    : Error
+
+/**
+ * The error arm of the {@link Result} that {@link result} and the Result Box's
+ * `from` return, for their error parameter `E`: `E` itself, in a form that
+ * inference from an expected return type does not reach. `E` defaults to
+ * {@link ErrorArmOf} of the value.
+ */
+export type ErrorArmFor<E extends Error> = [E][E extends unknown ? 0 : never]
+
+/**
  * Wraps a value-or-error as a {@link Result}. Reach for this at the
  * boundary where a `T | E` enters code that deals in `Result`.
  *
@@ -96,16 +118,9 @@ export type Result<T, E extends Error = Error> = Success<T, E> | Failure<T, E>
  * (`values.map(result)`), it infers and checks like a direct call; the
  * exceptions are listed in docs/adr/0001-unboxed-maybe-and-result.md.
  */
-export function result<
-  V,
-  E extends Error = V extends Error
-    ? V
-    : V extends string | number | boolean | bigint | symbol | null | undefined
-      ? never
-      : Error,
->(
+export function result<V, E extends Error = ErrorArmOf<V>>(
   value: V | NoInfer<E>,
-): Result<Exclude<V, Error>, [E][E extends unknown ? 0 : never]> {
+): Result<Exclude<V, Error>, ErrorArmFor<E>> {
   return value as never
 }
 

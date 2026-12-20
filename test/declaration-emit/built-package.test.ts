@@ -10,7 +10,7 @@ import ts from 'typescript'
  * A consumer of the *built* package must be able to emit its own `.d.ts`.
  * `test/declaration-emit/result.test.ts` imports the source by absolute path,
  * where TypeScript can name the module-private `internal.js`; through the
- * exports map it cannot, and a signature that mentions an internal alias
+ * exports map it cannot, and a signature that mentions an internal type
  * fails with TS2742. This builds the package into a temporary
  * `node_modules/@lhellemons/ground-types` (the real `package.json`, so the
  * real exports map; nothing is read from or written to `dist`) and compiles
@@ -109,49 +109,60 @@ describe(
       if (work) rmSync(work, { recursive: true, force: true })
     })
 
-    it('cannot serialize a bare chain of three or more steps (known limit)', () => {
-      // Each step repeats the written-out default error arm, so the type grows
-      // past what declaration emit prints. `--noEmit` passes.
-      const chains = `
+    const header = `
 import { result } from '@lhellemons/ground-types/result'
-export const chain3 = <T>(p: Promise<T>) =>
-  p
-    .then(result)
-    .then((x) => result(x))
-    .then((x) => result(x))
-export const map4 = <T>(xs: T[]) =>
-  xs.map(result).map(result).map(result).map(result)
+import type { Result } from '@lhellemons/ground-types/result'
 `
-      const { diagnostics } = compile({ 'chains.ts': chains }, true)
-      expect(diagnostics).toHaveLength(2)
+    const arrows = (n: number) => '.then((x) => result(x))'.repeat(n)
+    const maps = (n: number) => '.map(result)'.repeat(n)
+
+    it('emits three .then steps and four .map steps, naming the public error-arm types', () => {
+      const text = `${header}
+export const chain3 = <T>(p: Promise<T>) => p.then(result)${arrows(2)}
+export const arrow3 = <T>(p: Promise<T>) => p${arrows(3)}
+export const map4 = <T>(xs: T[]) => xs${maps(4)}
+`
+      const emitted = compile({ 'deep.ts': text }, true)
+      expect(emitted.diagnostics).toEqual([])
+      const declarations = emitted.declarations['deep.d.ts'] ?? ''
+      expect(declarations).toContain('.ErrorArmFor<')
+      expect(declarations).toContain('.ErrorArmOf<')
+      // The conditional behind ErrorArmOf is not written out.
+      expect(declarations).not.toContain('extends string | number')
+      expect(compile({ 'deep.d.ts': declarations }, false).diagnostics).toEqual(
+        [],
+      )
+    })
+
+    it('cannot serialize longer unannotated chains (known limit)', () => {
+      const text = `${header}
+export const arrow4 = <T>(p: Promise<T>) => p${arrows(4)}
+export const chain5 = <T>(p: Promise<T>) => p.then(result)${arrows(4)}
+export const map6 = <T>(xs: T[]) => xs${maps(6)}
+`
+      const { diagnostics } = compile({ 'long.ts': text }, true)
+      expect(diagnostics).toHaveLength(3)
       for (const d of diagnostics) expect(d).toContain('TS7056')
     })
 
-    it('emits a deep chain with an annotated return type or a named first type argument', () => {
-      const migrated = `
-import { result } from '@lhellemons/ground-types/result'
-import type { Result } from '@lhellemons/ground-types/result'
-export const chainAnnotated = <T>(
-  p: Promise<T>,
-): Promise<Result<Exclude<T, Error>, Error>> =>
-  p
-    .then(result)
-    .then((x) => result(x))
-    .then((x) => result(x))
-export const chainNamed = <T>(p: Promise<T>) =>
-  p
-    .then(result<unknown>)
-    .then((x) => result(x))
-    .then((x) => result(x))
-export const mapAnnotated = <T>(xs: T[]): Result<Exclude<T, Error>, Error>[] =>
-  xs.map(result).map(result).map(result).map(result)
-export const mapNamed = <T>(xs: T[]) =>
-  xs.map(result<unknown>).map(result).map(result).map(result)
+    it('emits long chains with an annotated return type or a named first type argument', () => {
+      const then = 'Promise<Result<Exclude<T, Error>, Error>>'
+      const list = 'Result<Exclude<T, Error>, Error>[]'
+      const text = `${header}
+export const annotated4 = <T>(p: Promise<T>): ${then} => p${arrows(4)}
+export const annotated5 = <T>(p: Promise<T>): ${then} =>
+  p.then(result)${arrows(4)}
+export const annotatedMap6 = <T>(xs: T[]): ${list} => xs${maps(6)}
+export const named4 = <T>(p: Promise<T>) =>
+  p.then(result<unknown>)${arrows(3)}
+export const named5 = <T>(p: Promise<T>) =>
+  p.then(result<unknown>)${arrows(4)}
+export const namedMap6 = <T>(xs: T[]) => xs.map(result<unknown>)${maps(5)}
 `
-      const emitted = compile({ 'migrated.ts': migrated }, true)
+      const emitted = compile({ 'migrated.ts': text }, true)
       expect(emitted.diagnostics).toEqual([])
       const declarations = emitted.declarations['migrated.d.ts'] ?? ''
-      expect(declarations).toContain('mapNamed')
+      expect(declarations).toContain('namedMap6')
       expect(
         compile({ 'migrated.d.ts': declarations }, false).diagnostics,
       ).toEqual([])

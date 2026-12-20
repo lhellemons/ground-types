@@ -469,8 +469,8 @@ factory restores both. No signature found closes this and keeps the
 direct-call inference above (#151).
 
 **Update, 2026-12-18:** superseded (#204): one signature per factory,
-`result<V, E extends Error = ErrorArmOf<V>>(value: V | NoInfer<E>)` (shorthand;
-see the end of this update for what ships), replaces the overload pair and
+`result<V, E extends Error = ErrorArmOf<V>>(value: V | NoInfer<E>)` (see the end
+of this update), replaces the overload pair and
 keeps both the direct-call inference and a bare callback's value type and check (`[1, 2].map(result)` is
 `Result<number, never>[]`). The accepted regressions are listed under
 **Breaking** in the CHANGELOG, each with its migration:
@@ -507,11 +507,23 @@ keeps both the direct-call inference and a bare callback's value type and check 
   `Result.from<unknown>`), or drop the return annotation and let the helper's
   return type be inferred.
 
-The owner accepted the seeded-variable and broad-return breaks as documented
-breaks. The shipped signature writes the `ErrorArmOf` conditional out as `E`'s default and the
-error arm as `[E][E extends unknown ? 0 : never]`, because a signature that
-names a type of the module-private `internal.ts` cannot be emitted by a
-consumer of the built package (TS2742).
+- exported, unannotated generic code chaining `result` four or more times can
+  get no declaration file (TS7056): four `.then` steps, five `.map` steps or
+  nested calls (annotate the return type, or name the first step's type
+  argument).
+
+The owner accepted as documented breaks, each with its migration: the
+one-type-argument form (instantiation expressions follow it), the contradictory
+pair, the generic seeded variable, the chained `then`, the broad-return helper,
+the nested promise and the four-or-more-step chain limit.
+
+The shipped signature names two public types, exported from the result entry
+point: `ErrorArmOf<V>` as `E`'s default and `ErrorArmFor<E>` (which is
+`[E][E extends unknown ? 0 : never]`) as the error arm. Declaration emit is why:
+a signature naming a type of the module-private `internal.ts` cannot be emitted
+by a consumer of the built package (TS2742), and one writing the conditionals
+out repeats them at every step of an inferred type, so that two chained steps
+already emit about 40 KB and three exceed what the compiler serializes.
 
 **Update, 2026-11-22:** decided in the 2026-11-22 amendment below (#101): no
 `stack` marker; the residual above stands as written. The 2026-11-15 note

@@ -6,6 +6,8 @@
    type meaning. See docs/adr/0005-box-classes.md. */
 
 import type {
+  ErrorArmFor,
+  ErrorArmOf,
   Failure,
   NotAPromise,
   NotAResult,
@@ -63,18 +65,9 @@ class ResultBox<R> {
    * (`values.map(Result.from)`), it infers and checks like a direct call; the
    * exceptions are listed in docs/adr/0001-unboxed-maybe-and-result.md.
    */
-  static from<
-    V,
-    E extends Error = V extends Error
-      ? V
-      : V extends string | number | boolean | bigint | symbol | null | undefined
-        ? never
-        : Error,
-  >(
+  static from<V, E extends Error = ErrorArmOf<V>>(
     value: V | NoInfer<E>,
-  ): ResultBox<
-    ResultValue<Exclude<V, Error>, [E][E extends unknown ? 0 : never]>
-  > {
+  ): ResultBox<ResultValue<Exclude<V, Error>, ErrorArmFor<E>>> {
     return notImplemented(value)
   }
 

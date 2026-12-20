@@ -207,6 +207,13 @@ later is required.
   `<T>(p: Promise<T>) => p.then(result).then(result)` is refused, and so is
   `p.then((x) => result(x)).then(result)`. Wrap the second:
   `.then((x) => result(x))`.
+- **Breaking:** exported, unannotated generic code that chains `result` four
+  or more times can get no declaration file (TS7056, only with declaration emit
+  on): four `.then` steps, such as
+  `<T>(p: Promise<T>) => p.then(result).then((x) => result(x)).then((x) => result(x)).then((x) => result(x))`,
+  and five `.map` steps or nested calls. Annotate the return type
+  (`Promise<Result<Exclude<T, Error>, Error>>`), or name the first step's type
+  argument (`p.then(result<unknown>)`).
 - **Breaking:** a bare `result` no longer takes a nested promise:
   with `p: Promise<Promise<number>>`, `p.then(result)` is refused. Resolve it
   first: `Promise.resolve(p).then(result)`.
@@ -220,6 +227,9 @@ Error>`. Name the element type: `.flatMap<number | Error>(result)`.
   an error type the value can't be; let it infer.
 - `SuccessArm` carries a third marker, `[_error]?: never`, so that no `Failure`
   can pass as a `Success`.
+- Add `ErrorArmOf<V>`, the error arm `result` and `Result.from` infer from a
+  value's type, and `ErrorArmFor<E>`, the error arm of the `Result` they return
+  for their error parameter `E`, both exported from `/result`.
 - Add `NotPossiblyAnError`, the type of `success`'s guard, exported from
   `/result`.
 - `definePrimitiveValueObject` infers `E` from a handler written with

@@ -2,12 +2,12 @@ import { describe, expectTypeOf, it } from 'vitest'
 import { Result } from './box.js'
 import { assertSuccess, map as mapResult, result, success } from './index.js'
 import type {
+  ErrorArmOf,
   Failure,
   NotAResult,
   Result as ResultIndex,
   Success,
 } from './index.js'
-import type { ErrorArmOf } from './internal.js'
 import { pipe } from '../fn/index.js'
 
 /**
