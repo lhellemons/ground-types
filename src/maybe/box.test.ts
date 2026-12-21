@@ -1,3 +1,4 @@
+import { runInNewContext } from 'node:vm'
 import { describe, expect, it, vi } from 'vitest'
 import { Maybe } from './box.js'
 import * as free from './index.js'
@@ -8,6 +9,16 @@ const falsyJusts = [0, '', false, null, NaN]
 const inputs = [...falsyJusts, 5, 'x', { name: 'Ada' }, undefined]
 
 const absent = () => Maybe.nothing<number>()
+
+/* What `run` throws, for checks on the thrown object itself. */
+function thrownBy(run: () => unknown): unknown {
+  try {
+    run()
+  } catch (thrown) {
+    return thrown
+  }
+  throw new Error('expected run to throw')
+}
 
 describe('ways in', () => {
   it.each(inputs)('from(%s) holds what maybe() returns', (value) => {
@@ -65,7 +76,8 @@ describe('fromResult', () => {
     revoked.revoke()
     const errorShaped = { name: 'Error', message: 'invalid' }
     const inherits = Object.create(Error.prototype) as Error
-    const justs: unknown[] = [throwingWalk, revoked.proxy, errorShaped]
+    const foreign = runInNewContext("new TypeError('bad')")
+    const justs = [throwingWalk, revoked.proxy, errorShaped, foreign]
     for (const value of justs) {
       // Compared with `===`: formatting a revoked Proxy would throw.
       expect(Maybe.fromResult(value as never).unbox() === value).toBe(true)
@@ -114,6 +126,12 @@ describe('static guards and assert over an unboxed value', () => {
       new Error('expected Just, got Nothing'),
     )
   })
+
+  it('assertJust keeps an empty message', () => {
+    const missing = undefined as number | undefined
+    const thrown = thrownBy(() => Maybe.assertJust(missing, ''))
+    expect((thrown as Error).message).toBe('')
+  })
 })
 
 describe('map and andThen', () => {
@@ -125,8 +143,16 @@ describe('map and andThen', () => {
     })
 
     it.each(falsyJusts)('runs on the Just %s', (value) => {
-      const box = Maybe.just(value)
-      expect(box[member](() => 'ran').unbox()).toBe('ran')
+      const fn = vi.fn((_: unknown) => 'ran')
+      const box = Maybe.just<unknown>(value)
+      expect(box[member](fn).unbox()).toBe('ran')
+      expect(fn.mock.calls).toEqual([[value]])
+    })
+
+    it('keeps a null that fn returns, as a Just', () => {
+      const box = Maybe.from(21)[member](() => null)
+      expect(box.unbox()).toBeNull()
+      expect(box.isJust()).toBe(true)
     })
 
     it('passes a held Nothing through without running fn', () => {
@@ -162,8 +188,10 @@ describe('recovery', () => {
     const fn = vi.fn(() => 7)
     expect(Maybe.from<number>(0).fallback(fn).unbox()).toBe(0)
     expect(fn).not.toHaveBeenCalled()
+    expect(Maybe.from<number | null>(null).fallback(fn).unbox()).toBeNull()
+    expect(fn).not.toHaveBeenCalled()
     expect(absent().fallback(fn).unbox()).toBe(7)
-    expect(fn).toHaveBeenCalledTimes(1)
+    expect(fn.mock.calls).toEqual([[]])
   })
 
   it('assertJust passes a Just on, null and other falsy ones included', () => {
@@ -177,6 +205,11 @@ describe('recovery', () => {
     expect(() => absent().assertJust()).toThrow(
       new Error('expected Just, got Nothing'),
     )
+  })
+
+  it('assertJust keeps an empty message', () => {
+    const thrown = thrownBy(() => absent().assertJust(''))
+    expect((thrown as Error).message).toBe('')
   })
 })
 
@@ -217,6 +250,17 @@ describe('act, ifJust and ifNothing', () => {
     expect(missing.ifNothing(fn)).toBe(missing)
     expect(fn.mock.calls).toEqual([[]])
   })
+
+  it('all three treat a held null as a Just', () => {
+    const onAct = vi.fn((_: unknown) => 'discarded')
+    const onJust = vi.fn((_: unknown) => 'discarded')
+    const onNothing = vi.fn(() => 'discarded')
+    const box = Maybe.from(null)
+    expect(box.act(onAct).ifJust(onJust).ifNothing(onNothing)).toBe(box)
+    expect(onAct.mock.calls).toEqual([[null]])
+    expect(onJust.mock.calls).toEqual([[null]])
+    expect(onNothing.mock.calls).toEqual([])
+  })
 })
 
 describe('terminals', () => {
@@ -230,6 +274,14 @@ describe('terminals', () => {
       n === undefined ? 'none' : `got ${String(n)}`
     expect(Maybe.from<number>(5).unbox(describeIt)).toBe('got 5')
     expect(absent().unbox(describeIt)).toBe('none')
+  })
+
+  it('unbox(fn) hands back exactly what fn returns', () => {
+    const box = Maybe.from(5)
+    const promise = Promise.resolve(5)
+    expect(box.unbox(() => undefined)).toBeUndefined()
+    expect(box.unbox(() => null)).toBeNull()
+    expect(box.unbox(() => promise)).toBe(promise)
   })
 
   it('unbox(undefined) is an argument: it folds and throws, never unboxes', () => {
@@ -254,13 +306,17 @@ describe('a whole chain', () => {
     expect(log).toEqual(['Ada', '(none)'])
   })
 
-  it('lets an error thrown by a callback escape', () => {
+  it('lets the very object a callback throws escape', () => {
+    const error = new RangeError('boom')
     const boom = () => {
-      throw new RangeError('boom')
+      throw error
     }
-    expect(() => Maybe.just(1).map(boom)).toThrow(RangeError)
-    expect(() => absent().fallback(boom)).toThrow(RangeError)
-    expect(() => Maybe.just(1).act(boom)).toThrow(RangeError)
-    expect(() => Maybe.just(1).unbox(boom)).toThrow(RangeError)
+    expect(thrownBy(() => Maybe.just(1).map(boom))).toBe(error)
+    expect(thrownBy(() => Maybe.just(1).andThen(boom))).toBe(error)
+    expect(thrownBy(() => absent().fallback(boom))).toBe(error)
+    expect(thrownBy(() => Maybe.just(1).act(boom))).toBe(error)
+    expect(thrownBy(() => Maybe.just(1).ifJust(boom))).toBe(error)
+    expect(thrownBy(() => absent().ifNothing(boom))).toBe(error)
+    expect(thrownBy(() => Maybe.just(1).unbox(boom))).toBe(error)
   })
 })

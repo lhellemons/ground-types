@@ -23,9 +23,15 @@ import type { NotAPromise } from '../result/index.js'
  * by arity, never by inspecting the value (see docs/adr/0003-currying.md).
  * Unlike `map`'s, the unapplied form stays generic: `T` binds at the
  * eventual application, so one `act(log)` slots into chains over any
- * `Maybe`. In all three functions, type an absent value as a `Maybe<T>`:
- * the unapplied form refuses a value typed as a bare `Nothing` (`undefined`
- * alone), and the applied form returns it typed `never`.
+ * `Maybe`.
+ *
+ * In all three functions `T` is inferred, and an expression whose type is
+ * `undefined` alone (`nothing<number>()`, or a `Maybe` variable narrowed to
+ * it by assignment) can leave nothing to infer it from, as under a callback
+ * that takes `unknown`. The unapplied form then refuses the value, and the
+ * applied form returns it typed `never`. Pass `maybe<number>(undefined)`
+ * instead, or name `T` where the Mapper is applied:
+ * `act(log)<number>(missing)`.
  */
 export function act<R extends NotAPromise<R>, T>(
   fn: (value: Maybe<T>) => R,

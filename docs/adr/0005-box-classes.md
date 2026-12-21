@@ -195,7 +195,9 @@ three verified places:
 - **`.map` tracks the Nothing arm.** `Box<Just<T>>.map(f)` is
   `Box<Just<U>>` where `pipe` over the same values gives `Maybe<U>` — the
   Box restates `map` against the held type, so an arm that provably is not
-  there does not reappear. The Result side needs no helper for this:
+  there does not reappear. `map` adds no Nothing arm of its own and keeps
+  the callback's: `Maybe.just(1).map((): string | undefined => undefined)`
+  holds a `string | undefined`. The Result side needs no helper for this:
   `Failure<U, never>` self-collapses, so a Success-only Box maps without
   readmitting arms.
 - **A mid-chain recovery stays recovered.** After `.fallback(...)`, the
