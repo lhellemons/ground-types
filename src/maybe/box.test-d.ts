@@ -1,5 +1,6 @@
 import { describe, expectTypeOf, it } from 'vitest'
 import { Maybe } from './box.js'
+import * as free from './index.js'
 import type { Just, Maybe as MaybeIndex, Nothing } from './index.js'
 import type { Result } from '../result/index.js'
 
@@ -182,6 +183,122 @@ describe('what must not compile', () => {
   it('there is no static map — the statics are ways in and guards only (#42)', () => {
     // @ts-expect-error — use box.map, or the functional maybe/map
     void Maybe.map
+  })
+})
+
+describe('parity with the /maybe functions', () => {
+  const found = find('u')
+  const nullable = null as User | null | undefined
+  const r = null as unknown as Result<User, TypeError>
+
+  it('the ways in hold what their counterparts return', () => {
+    expectTypeOf(Maybe.from(found).unbox()).toEqualTypeOf(free.maybe(found))
+    expectTypeOf(Maybe.just(user).unbox()).toEqualTypeOf(free.just(user))
+    expectTypeOf(Maybe.fromNullable(nullable).unbox()).toEqualTypeOf(
+      free.fromNullable(nullable),
+    )
+    expectTypeOf(Maybe.fromResult(r).unbox()).toEqualTypeOf(free.fromResult(r))
+  })
+
+  it('the static guards and assert narrow as the free ones do', () => {
+    if (Maybe.isNothing(found)) {
+      expectTypeOf(found).toEqualTypeOf<undefined>()
+    } else {
+      expectTypeOf(found).toEqualTypeOf<User>()
+    }
+    expectTypeOf(Maybe.assertJust(found)).toEqualTypeOf(free.assertJust(found))
+  })
+
+  it('on a held Maybe, each chaining member holds what its counterpart returns', () => {
+    const box = Maybe.from(found)
+    const name = (u: User) => u.name
+    expectTypeOf(box.map(name).unbox()).toEqualTypeOf(free.map(name, found))
+    expectTypeOf(box.andThen(name).unbox()).toEqualTypeOf(
+      free.andThen(name, found),
+    )
+    expectTypeOf(box.orElse(user).unbox()).toEqualTypeOf(
+      free.orElse(user, found),
+    )
+    expectTypeOf(box.fallback(() => user).unbox()).toEqualTypeOf(
+      free.fallback(() => user, found),
+    )
+    expectTypeOf(box.assertJust().unbox()).toEqualTypeOf(free.assertJust(found))
+  })
+
+  it('andThen is map in all but name, on every held arm', () => {
+    const just = Maybe.just(user)
+    const step = (u: User): MaybeIndex<string> => u.name
+    expectTypeOf(just.andThen((u) => u.name).unbox()).toEqualTypeOf<string>()
+    expectTypeOf(just.andThen(step).unbox()).toEqualTypeOf(
+      just.map(step).unbox(),
+    )
+    const box = Maybe.from(found)
+    if (box.isNothing()) {
+      expectTypeOf(
+        box.andThen((): string => 'x').unbox(),
+      ).toEqualTypeOf<undefined>()
+    }
+  })
+
+  it('a step that may return a Nothing puts the arm back on a held Just', () => {
+    const step = (u: User): MaybeIndex<string> => u.name
+    expectTypeOf(Maybe.just(user).map(step).unbox()).toEqualTypeOf<
+      string | undefined
+    >()
+  })
+})
+
+describe('what each callback receives', () => {
+  const box = Maybe.from(find('u'))
+
+  it('map, andThen and ifJust receive the Just, never undefined', () => {
+    box.map((u) => {
+      expectTypeOf(u).toEqualTypeOf<User>()
+      return 0
+    })
+    box.andThen((u) => {
+      expectTypeOf(u).toEqualTypeOf<User>()
+      return 0
+    })
+    box.ifJust((u) => {
+      expectTypeOf(u).toEqualTypeOf<User>()
+    })
+  })
+
+  it('act and the folding unbox receive the whole held value', () => {
+    box.act((u) => {
+      expectTypeOf(u).toEqualTypeOf<User | undefined>()
+    })
+    box.unbox((u) => {
+      expectTypeOf(u).toEqualTypeOf<User | undefined>()
+    })
+  })
+
+  it('ifNothing and fallback receive no argument', () => {
+    // @ts-expect-error — a Nothing carries nothing to inspect
+    box.ifNothing((_: undefined) => 0)
+    // @ts-expect-error — a Nothing carries nothing to inspect
+    box.fallback((_: undefined) => user)
+  })
+})
+
+describe('the synchronous-only rule, on the members not covered above', () => {
+  const box = Maybe.from(find('u'))
+
+  it('refuses an async callback', () => {
+    // @ts-expect-error — resolve first, then compose with .then()
+    box.andThen(async (u) => u.name)
+    // @ts-expect-error — a side effect must resolve synchronously
+    box.ifJust(async (u) => u.name)
+    // @ts-expect-error — a side effect must resolve synchronously
+    box.ifNothing(async () => 0)
+  })
+
+  it('refuses a fallback of the wrong type, async ones included', () => {
+    // @ts-expect-error — the default must be a Just of the held type
+    box.fallback(() => 0)
+    // @ts-expect-error — a promise is not a Just of the held type
+    box.fallback(async () => user)
   })
 })
 

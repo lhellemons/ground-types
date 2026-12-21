@@ -1,6 +1,6 @@
 import { describe, expectTypeOf, it } from 'vitest'
 import { act, ifJust, ifNothing } from './act.js'
-import { map } from './index.js'
+import { map, maybe, nothing } from './index.js'
 import { pipe } from '../fn/index.js'
 import type { Maybe } from './index.js'
 
@@ -82,6 +82,56 @@ describe('ifNothing', () => {
         ifNothing(() => 0),
       ),
     ).toEqualTypeOf<Maybe<User>>()
+  })
+})
+
+describe('an expression typed undefined alone', () => {
+  const absent = nothing<User>()
+
+  it('is refused by the deferred forms under a wide callback, with T left to infer', () => {
+    // @ts-expect-error — pass maybe<User>(undefined), or name T
+    act(log)(absent)
+    // @ts-expect-error — pass maybe<User>(undefined), or name T
+    ifJust(log)(absent)
+    // @ts-expect-error — pass maybe<User>(undefined), or name T
+    ifNothing(() => 0)(absent)
+  })
+
+  it('comes back typed never from the applied forms under a wide callback', () => {
+    expectTypeOf(act(log, absent)).toEqualTypeOf<never>()
+    expectTypeOf(ifJust(log, absent)).toEqualTypeOf<never>()
+    expectTypeOf(ifNothing(() => 0, absent)).toEqualTypeOf<never>()
+  })
+
+  it('includes a variable annotated Maybe but narrowed by its assignment', () => {
+    const missing: Maybe<User> = undefined
+    // @ts-expect-error — the annotation does not survive the narrowing
+    act(log)(missing)
+    expectTypeOf(act(log, missing)).toEqualTypeOf<never>()
+  })
+
+  it('passes the deferred forms once T is named at the application', () => {
+    expectTypeOf(act(log)<User>(absent)).toEqualTypeOf<Maybe<User>>()
+    expectTypeOf(ifJust(log)<User>(absent)).toEqualTypeOf<Maybe<User>>()
+    expectTypeOf(ifNothing(() => 0)<User>(absent)).toEqualTypeOf<Maybe<User>>()
+  })
+
+  it('passes ifJust when the callback names the type', () => {
+    const greet = (u: User) => u.name
+    expectTypeOf(ifJust(greet, absent)).toEqualTypeOf<Maybe<User>>()
+    expectTypeOf(ifJust(greet)(absent)).toEqualTypeOf<Maybe<User>>()
+  })
+})
+
+describe('an absent value typed as a Maybe', () => {
+  it('passes both forms of all three, T inferred', () => {
+    const typed = () => maybe<User>(undefined)
+    expectTypeOf(act(log)(typed())).toEqualTypeOf<Maybe<User>>()
+    expectTypeOf(act(log, typed())).toEqualTypeOf<Maybe<User>>()
+    expectTypeOf(ifJust(log)(typed())).toEqualTypeOf<Maybe<User>>()
+    expectTypeOf(ifJust(log, typed())).toEqualTypeOf<Maybe<User>>()
+    expectTypeOf(ifNothing(() => 0)(typed())).toEqualTypeOf<Maybe<User>>()
+    expectTypeOf(ifNothing(() => 0, typed())).toEqualTypeOf<Maybe<User>>()
   })
 })
 

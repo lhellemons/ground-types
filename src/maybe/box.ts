@@ -6,6 +6,21 @@
    and fail in the direction that hands the *class* the type meaning. See
    docs/adr/0005-box-classes.md. */
 
+import { act, ifJust, ifNothing } from './act.js'
+import {
+  andThen,
+  assertJust,
+  fallback,
+  fromNullable,
+  fromResult,
+  isJust,
+  isNothing,
+  just,
+  map,
+  maybe,
+  nothing,
+  orElse,
+} from './index.js'
 import type { Just, Nothing } from './index.js'
 import type { NotAPromise, Result } from '../result/index.js'
 
@@ -22,19 +37,12 @@ type Present<R> = Just<Exclude<R, undefined>>
 
 /**
  * What `map`/`andThen` hold afterwards: the callback's return joined with
- * whatever `Nothing` arm the input still had — so a Box known to hold a
- * `Just` maps to a Box known to hold a `Just`.
+ * whatever `Nothing` arm the input still had — so mapping a Box known to
+ * hold a `Just` adds no `Nothing` arm of its own.
  */
 type Mapped<R, U> = [Exclude<R, undefined>] extends [never]
   ? Nothing<U>
   : U | Extract<R, undefined>
-
-/** Every member throws: the surface is pinned ahead of its implementation. */
-function notImplemented(..._args: unknown[]): never {
-  throw new Error(
-    'Not implemented — the Box surface is pinned, not built; see docs/adr/0005-box-classes.md',
-  )
-}
 
 /**
  * The Maybe Box: a transient chain builder over an unboxed `Maybe` (see
@@ -46,13 +54,22 @@ function notImplemented(..._args: unknown[]): never {
  * (docs/adr/0005-box-classes.md).
  */
 class MaybeBox<R> {
-  private constructor() {
-    /* Instances come only from the static factories. */
+  readonly #held: R
+
+  /* Instances come only from the static factories. */
+  private constructor(held: R) {
+    this.#held = held
+  }
+
+  /* The held value, typed as the `Maybe` the `/maybe` functions take: the
+     checker cannot relate an unresolved `R` to one. */
+  get #maybe(): Maybe<Exclude<R, undefined>> {
+    return this.#held as Maybe<Exclude<R, undefined>>
   }
 
   /** Boxes a possibly-absent value: the counterpart of `maybe()`. */
   static from<T>(value: T | undefined): MaybeBox<Maybe<T>> {
-    return notImplemented(value)
+    return new MaybeBox(maybe(value))
   }
 
   /**
@@ -62,12 +79,12 @@ class MaybeBox<R> {
   static fromNullable<T>(
     value: T | null | undefined,
   ): MaybeBox<Maybe<NonNullable<T>>> {
-    return notImplemented(value)
+    return new MaybeBox(fromNullable(value))
   }
 
   /** Boxes a known-present value as a `Just` — the counterpart of `just`. */
   static just<T>(value: T): MaybeBox<Just<T>> {
-    return notImplemented(value)
+    return new MaybeBox(just(value))
   }
 
   /**
@@ -76,7 +93,7 @@ class MaybeBox<R> {
    * `orElse`/`fallback` uncallable on the result.
    */
   static nothing<T>(): MaybeBox<Maybe<T>> {
-    return notImplemented()
+    return new MaybeBox<Maybe<T>>(nothing<T>())
   }
 
   /**
@@ -88,7 +105,7 @@ class MaybeBox<R> {
   static fromResult<T, E extends Error = Error>(
     value: Result<T, E>,
   ): MaybeBox<Maybe<T>> {
-    return notImplemented(value)
+    return new MaybeBox(fromResult(value))
   }
 
   /** @deprecated `isJust` asks about a value, not a Box — use `box.isJust()`. */
@@ -96,7 +113,7 @@ class MaybeBox<R> {
   /** Type guard over an unboxed value — the counterpart of `maybe/isJust`. */
   static isJust<T>(value: Maybe<T>): value is Just<T>
   static isJust<T>(value: MaybeBox<unknown> | Maybe<T>): boolean {
-    return notImplemented(value)
+    return isJust(value as Maybe<T>)
   }
 
   /** @deprecated `isNothing` asks about a value, not a Box — use `box.isNothing()`. */
@@ -104,7 +121,7 @@ class MaybeBox<R> {
   /** Type guard over an unboxed value — the counterpart of `maybe/isNothing`. */
   static isNothing<T>(value: Maybe<T>): value is Nothing<T>
   static isNothing<T>(value: MaybeBox<unknown> | Maybe<T>): boolean {
-    return notImplemented(value)
+    return isNothing(value as Maybe<T>)
   }
 
   /**
@@ -112,18 +129,19 @@ class MaybeBox<R> {
    * throwing — the counterpart of `maybe/assertJust`.
    */
   static assertJust<T>(value: Maybe<T>, message?: string): Just<T> {
-    return notImplemented(value, message)
+    return assertJust(value, message)
   }
 
   /**
    * Applies `fn` to a held `Just`, passing a held `Nothing` through — the
    * counterpart of `maybe/map`, tracking the held arms: a Box holding a
-   * `Just` maps to a Box holding a `Just`.
+   * `Just` maps to a Box holding exactly what `fn` returns, with no
+   * `Nothing` arm added.
    */
   map<U extends NotAPromise<U>>(
     fn: (value: Present<R>) => U,
   ): MaybeBox<Mapped<R, U>> {
-    return notImplemented(fn)
+    return new MaybeBox(map(fn, this.#maybe) as Mapped<R, U>)
   }
 
   /**
@@ -135,7 +153,7 @@ class MaybeBox<R> {
   andThen<U extends NotAPromise<U>>(
     fn: (value: Present<R>) => U,
   ): MaybeBox<Mapped<R, U>> {
-    return notImplemented(fn)
+    return new MaybeBox(andThen(fn, this.#maybe) as Mapped<R, U>)
   }
 
   /**
@@ -143,7 +161,9 @@ class MaybeBox<R> {
    * `Just` and says so — the counterpart of `maybe/orElse`.
    */
   orElse(defaultValue: Present<R>): MaybeBox<Present<R>> {
-    return notImplemented(defaultValue)
+    return new MaybeBox(
+      orElse<Exclude<R, undefined>>(defaultValue, this.#maybe),
+    )
   }
 
   /**
@@ -151,7 +171,7 @@ class MaybeBox<R> {
    * is `Nothing` — the counterpart of `maybe/fallback`.
    */
   fallback(fn: () => Present<R>): MaybeBox<Present<R>> {
-    return notImplemented(fn)
+    return new MaybeBox(fallback<Exclude<R, undefined>>(fn, this.#maybe))
   }
 
   /**
@@ -160,7 +180,7 @@ class MaybeBox<R> {
    * rather than a terminal.
    */
   assertJust(message?: string): MaybeBox<Present<R>> {
-    return notImplemented(message)
+    return new MaybeBox(assertJust(this.#maybe, message))
   }
 
   /**
@@ -169,12 +189,12 @@ class MaybeBox<R> {
    * {@link isNothing} there.
    */
   isJust(): this is MaybeBox<Exclude<R, undefined>> {
-    return notImplemented()
+    return isJust(this.#maybe)
   }
 
   /** Instance predicate: narrows this Box to one holding a `Nothing`. */
   isNothing(): this is MaybeBox<Extract<R, undefined>> {
-    return notImplemented()
+    return isNothing(this.#maybe)
   }
 
   /**
@@ -184,12 +204,14 @@ class MaybeBox<R> {
    * synchronously; a thenable return is a compile error.
    */
   act<S extends NotAPromise<S>>(fn: (value: R) => S): this {
-    return notImplemented(fn)
+    act(fn as (value: unknown) => S, this.#held)
+    return this
   }
 
   /** Acts only when the held value is a `Just`, receiving it. */
   ifJust<S extends NotAPromise<S>>(fn: (value: Present<R>) => S): this {
-    return notImplemented(fn)
+    ifJust(fn as (value: Exclude<R, undefined>) => S, this.#maybe)
+    return this
   }
 
   /**
@@ -197,7 +219,8 @@ class MaybeBox<R> {
    * argument — a `Nothing` carries nothing to inspect.
    */
   ifNothing<S extends NotAPromise<S>>(fn: () => S): this {
-    return notImplemented(fn)
+    ifNothing(fn, this.#maybe)
+    return this
   }
 
   /** Terminal: hands back the held unboxed value. */
@@ -208,13 +231,17 @@ class MaybeBox<R> {
    * (docs/adr/0003-currying.md), and a compile error.
    */
   unbox<U>(fn: (value: R) => U): U
-  unbox<U>(fn?: (value: R) => U): R | U {
-    return notImplemented(fn)
+  unbox<U>(...fn: [] | [(value: R) => U]): R | U {
+    if (fn.length === 0) {
+      return this.#held
+    }
+    const [fold] = fn
+    return fold(this.#held)
   }
 
   /** Terminal: the held unboxed value, as a property read. */
   get value(): R {
-    return notImplemented()
+    return this.#held
   }
 }
 
