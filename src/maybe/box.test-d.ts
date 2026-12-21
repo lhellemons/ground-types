@@ -200,6 +200,17 @@ describe('parity with the /maybe functions', () => {
     expectTypeOf(Maybe.fromResult(r).unbox()).toEqualTypeOf(free.fromResult(r))
   })
 
+  it('fromResult takes a plain Error shape as the error arm, and discards it from the type, as the bridge does (structural limit)', () => {
+    const shaped = null as unknown as Result<
+      User,
+      { name: string; message: string }
+    >
+    expectTypeOf(Maybe.fromResult(shaped).unbox()).toEqualTypeOf<
+      MaybeIndex<User>
+    >()
+    expectTypeOf(free.fromResult(shaped)).toEqualTypeOf<MaybeIndex<User>>()
+  })
+
   it('the static guards and assert narrow as the free ones do', () => {
     if (Maybe.isNothing(found)) {
       expectTypeOf(found).toEqualTypeOf<undefined>()

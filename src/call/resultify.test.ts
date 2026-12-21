@@ -10,7 +10,7 @@ import { resultify } from './resultify.js'
 import type { AbortableCall, AsyncCall } from './types.js'
 
 describe('resultify', () => {
-  it('never rejects, but resolves with a Result', async () => {
+  it('resolves with a Result, whether the Call resolves or rejects', async () => {
     const resolvingCallWithInput = (input: string) => Promise.resolve(input)
     const rejectingCallWithInput = (input: string) => Promise.reject(input)
 
@@ -42,8 +42,8 @@ describe('resultify', () => {
 
   it('routes a synchronous throw to mapRejection, exactly as a rejection', async () => {
     // A Call may settle synchronously, so it may fail synchronously. Before
-    // this the throw escaped the lift entirely, and "never rejects" held only
-    // for Calls that happened to fail asynchronously.
+    // this the throw escaped the lift entirely, and only Calls that happened
+    // to fail asynchronously reached mapRejection.
     const throwingCall = (input: string): string => {
       throw new Error(`refused ${input}`)
     }
@@ -54,6 +54,20 @@ describe('resultify', () => {
     await expect(
       resultify(recoverWith('recovered'), throwingCall)('input'),
     ).resolves.toEqual(success('recovered'))
+  })
+
+  it('rejects with what mapRejection throws', async () => {
+    const thrown = { code: 'plain' }
+    const mapRejection = () => {
+      throw thrown
+    }
+    const throwing = (_: string): string => {
+      throw new Error('down')
+    }
+    const rejecting = (_: string) => Promise.reject<string>(new Error('down'))
+    for (const call of [throwing, rejecting]) {
+      await expect(resultify(mapRejection, call)('')).rejects.toBe(thrown)
+    }
   })
 
   it('works in curried mode', async () => {

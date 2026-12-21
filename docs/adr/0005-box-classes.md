@@ -62,7 +62,8 @@ The one deliberate hatch is `ReturnType<typeof Maybe.from<T>>`, which does
 spell the instance type. It is left open by design — it is loud, greppable,
 and names its own workaround-ness — and declaration emit closes the silent
 version of the leak: a consumer's own `.d.ts` that would need to name a Box
-type fails with TS4094 rather than shipping one.
+type fails to emit rather than shipping one. (The error code depends on the
+compiler: TypeScript 5.9.3 reports TS7056.)
 
 Each Box subpath exports **one name with both meanings**, beside that
 subpath's worded guards (see "What the Box subpaths export"): the class in
@@ -192,12 +193,13 @@ counterpart's" and was amended to **"its counterpart's return type, or a
 narrowing of it"** when the Box turned out to be the stronger style in
 three verified places:
 
-- **`.map` tracks the Nothing arm.** `Box<Just<T>>.map(f)` is
-  `Box<Just<U>>` where `pipe` over the same values gives `Maybe<U>` — the
-  Box restates `map` against the held type, so an arm that provably is not
-  there does not reappear. `map` adds no Nothing arm of its own and keeps
-  the callback's: `Maybe.just(1).map((): string | undefined => undefined)`
-  holds a `string | undefined`. The Result side needs no helper for this:
+- **`.map` tracks the Nothing arm.** A Box holding a `Just<T>` maps to
+  one holding exactly the callback's return type `U`, where `pipe` over
+  the same values gives `Maybe<U>` — the Box restates `map` against the
+  held type, so an arm that provably is not there does not reappear.
+  `map` adds no Nothing arm of its own and keeps the callback's:
+  `Maybe.just(1).map((): string | undefined => undefined)` holds a
+  `string | undefined`. The Result side needs no helper for this:
   `Failure<U, never>` self-collapses, so a Success-only Box maps without
   readmitting arms.
 - **A mid-chain recovery stays recovered.** After `.fallback(...)`, the
@@ -236,7 +238,7 @@ Crossing therefore costs a second statement — unbox, re-enter through the
 other class's factory — and that is the one place the Box is not at parity
 with `pipe()`, where the crossing is just the next step. (Returning
 another module's Box from a helper would not compile anyway: the value
-side works, but declaration emit hits TS4094. Taking one as a parameter is
+side works, but declaration emit fails. Taking one as a parameter is
 free — and still forbidden by the transience rule.)
 
 **Update, 2026-11-18:** the bridge `maybe/fromResult` no longer inlines
@@ -371,7 +373,7 @@ absent from the exports map.
 
 - The library gains a second, optional style at near-full parity, and
   ADR-0001's guarantees still hold for everything stored or passed —
-  enforced by the checker (no spellable instance type, TS4094 at
+  enforced by the checker (no spellable instance type, an error at
   declaration emit) rather than by documentation.
 - The root export means `import { Maybe, maybe }` works, and capitalised
   names mean the Box class in value position and the unboxed type in type
@@ -500,18 +502,22 @@ changes here.
 older promise, that a raw value "degrades to exactly `from`'s
 behaviour", is dropped: since #88 it held only for some values. A raw
 value is not refused as such (the markers are optional); one that
-compiles is held as a `Result` of itself with an `Error` arm (a bare
-concrete `Error` keeps its own subclass in the Failure arm):
-`Result.box(rawUser)` and `Result.from(rawUser)` both hold
+compiles without type arguments is held as a `Result` of itself with an
+`Error` arm (a bare concrete `Error` keeps its own subclass in the
+Failure arm): `Result.box(rawUser)` and `Result.from(rawUser)` both hold
 `Result<BoxUser, Error>`, and both hold `Result<void, Error>` for a
 `void` value, but `Result.box(5)` holds `Result<5, Error>` where
 `Result.from(5)` holds `Result<number, never>`, and `Result.box(null)`
 holds `Result<null, Error>`. An `unknown` value and a union of
 primitives such as `string | number` do not compile through `box`
-(TS2769), where `Result.from` takes both. Each
-of these is pinned. The docblock steers a raw value at `from`. The rejected
-alternative, giving `box` `from`'s splitting overload, would have cost
-a third overload and risked `box`'s exactness on some Results.
+(TS2769), where `Result.from` takes both. Explicit type arguments supply
+the arms instead of the inferred ones: with `load(): { id: number }`,
+`Result.box<{ id: number }, never>(load())` holds
+`Success<{ id: number }, never>`, though `load` may return an `Error`
+subclass that has an `id`. Each of these is pinned. The docblock steers
+a raw value at `from`. The rejected alternative, giving `box` `from`'s
+splitting overload, would have cost a third overload and risked `box`'s
+exactness on some Results.
 
 **`Result.failure` defaults `T = never`**, as `result/failure` does
 since #88, where it kept `unknown` before. The parity rule (a member's
@@ -592,30 +598,47 @@ Both statics inherit the limits of their `/result` counterparts, pinned
 so the Result Box keeps parity knowingly. Each comes from a type that an
 `Error` subclass fits structurally (`object`, `void`, an object type
 such as `{ id: number }`), the edge ADR 0001's 2026-11-14 amendment
-records for `success`; in each the type misplaces a `Failure` that is
-still a `Failure` at run time. A `build` typed to return such a type can
-hide a `Failure` outside the declared error arm: with `count: Result<number, Invalid>`, `Result.collect({ count },
-(): object => new RangeError())` holds `Result<object, Invalid>`, while
-the RangeError comes back at run time. And a part handed to `take` whose
-type an `Error` fits does the same in `attempt`: with `getPart():
-object` returning a RangeError, `Result.attempt((take: Take<Invalid>)
-=> { take(getPart()); return 1 })` holds `Result<number, Invalid>`, as
-the free `Take` docblock records. With `load(): { id: number }`
-returning an `Error` subclass `Other`, three more: an `attempt` body
-that returns it without calling `take`
-(`Result.attempt((_: Take<Invalid>) => load())` holds `Result<{ id:
-number }, Invalid>`), and a `collect` part or parts object of that type
-with no `build` (`Result.collect({ part: load() })` and
+records for `success`; in each the type misplaces a `Failure`, which is
+still a `Failure` at run time except where a `build` makes something
+else of it (the last case below). A `build` typed to return such a type
+can hide a `Failure` outside the declared error arm: with
+`count: Result<number, Invalid>`,
+`Result.collect({ count }, (): object => new RangeError())` holds
+`Result<object, Invalid>`, while the RangeError comes back at run time.
+And a part handed to `take` whose type an `Error` fits does the same in
+`attempt`: with `getPart(): object` returning a RangeError,
+`Result.attempt((take: Take<Invalid>) => { take(getPart()); return 1 })`
+holds `Result<number, Invalid>`, as the free `Take` docblock records.
+With `load(): { id: number }` returning an `Error` subclass `Other`,
+three more: an `attempt` body that returns it without calling `take`
+(`Result.attempt((_: Take<Invalid>) => load())` holds
+`Result<{ id: number }, Invalid>`), and a `collect` part or parts object
+of that type with no `build` (`Result.collect({ part: load() })` and
 `Result.collect(load())` hold a `Success` with no error arm); the free
-functions return the `Other` as a `Failure` in each. With a `build`, the
-whole parts object loses the `Failure` at run time too: `build`
-receives the `Other` as its parts, so `Result.collect(load(), (p) => ({
-got: Object.keys(p) }))` holds `Success<{ got: string[] }, never>` and,
-as the free `collect` does, returns a `Success`. The kinds differ by
-place: `take` accepts an `object` or `void` part but refuses `{ id:
-number }`, while a body may return `void` or `{ id: number }` but not
-`object`. Both docblocks say so in usage terms. Changing any of these is a change to `/result` and
-the Box together, and goes to #229 for `collect`'s `build`.
+functions return a `Failure` in each: the `Other`, or for the parts
+object the first `Error` among its own members (`cause`, say), if any.
+With a `build`, the type of `Result.collect(load(), build)` has no error
+arm for the `Other` either, and the value decides what happens.
+`collect` scans the members first, as for any parts object: an `Other`
+with an `Error`-valued own field, such as `cause`, returns that field's
+`Failure`, and `build` never runs. With no failing member, `build`
+receives the `Other` as its parts and decides the result:
+`(p) => ({ got: Object.keys(p) })` returns a `Success`, typed
+`Success<{ got: string[] }, never>`, while `(p) => p` returns the
+`Other`, a `Failure`, typed `Success<{ readonly id: number }, never>`.
+The kinds differ by place: `take` accepts an `object` or `void` part but
+refuses `{ id: number }`; a body may return `void` or `{ id: number }`
+but not `object`; and a `collect` member typed `object` adds `Error` to
+the inferred error arm (`Result.collect({ part: getPart() })` holds
+`Result<{ readonly part: object }, Error>`), where one typed `void` or
+`{ id: number }` adds nothing. A typed `Result` is no way out by itself,
+since `success(load())` fits `Result<{ id: number }, Invalid>` with the
+`Other` in it. What keeps a `Failure` in its arm is to declare the
+intended failures there, to keep success types clear of types an `Error`
+subclass fits, and to hand `collect` an object of parts made for the
+call. Both docblocks say so in usage terms. Changing any of these is a
+change to `/result` and the Box together, and goes to #229 for
+`collect`'s `build`.
 
 **`/best-effort` gets no Box** (from #65 and #117, ADR 0006). The Box
 classes stay four, with the hard stop at `Call`. A Best Effort is
@@ -625,14 +648,19 @@ none is planned.
 
 **The static `Maybe.fromResult` checks for an `Error` with the
 module-private `internal/is-error` guard** (from the review of #105), as
-the bridge `maybe/fromResult` and `result/isSuccess` do: `Error.prototype`
-on the prototype chain by `isPrototypeOf`, never `instanceof`, so no
-`Symbol.hasInstance` hook is consulted, and false on a value whose chain
-walk throws. The static and the bridge therefore answer alike on every
-input. The guard checks the `Error.prototype` its own module captured,
-so an `Error` from another realm, or a value whose prototype walk
-throws, counts as a value (a `Just`) even where the type puts it in the
-error arm. The guard imports neither `/maybe` nor `/result`, so the
+the bridge `maybe/fromResult` and `result/isSuccess` do:
+`Error.prototype` on the prototype chain by `isPrototypeOf`, never
+`instanceof`, so no `Symbol.hasInstance` hook is consulted, and false on
+a value whose chain walk throws. The static and the bridge therefore
+answer alike on every input. The guard checks the `Error.prototype` its
+own module captured, so an `Error` from another realm, or a value whose
+prototype walk throws, counts as a value (a `Just`) even where the type
+puts it in the error arm. So does a plain object with an `Error`'s
+shape: `{ name: 'Error', message: 'invalid' }` fits the `Error`
+constraint with no cast, so `failure` takes it, yet `isSuccess` answers
+true for it and both the static and the bridge hand it back as a `Just`.
+That is a limit of structural typing, pinned and kept with the chosen
+guard. The guard imports neither `/maybe` nor `/result`, so the
 no-runtime-cycle convention under "No cross-Box members" holds. An
 inlined `instanceof Error` was declined.
 
@@ -642,10 +670,10 @@ implements `success`, `failure`, `box`, `collect` and `attempt` as
 pinned, and the curried `act` fix above. Not an owner decision but a
 consequence of delegating: where the Result Box's guards, asserts and
 statics delegate to `/result`, they inherit its existing contracts,
-`internal/is-error` and its realm boundary included, and `collect` and
-`attempt` inherit the limits above at today's parity, the whole parts
-object handed to `collect` with a `build` included; the joint fix of
-the free `collect` and the Box for a wide `build` is #229's, not
-#225's. Neither part changes a pinned
-signature without an amendment. The Boxes stay
-out of the `exports` map and the root entry until the wiring (#227).
+`internal/is-error` with its realm boundary and its answer for a plain
+`Error`-shaped object included, and `collect` and `attempt` inherit the
+limits above at today's parity, the whole parts object handed to
+`collect` with a `build` included; the joint fix of the free `collect`
+and the Box for a wide `build` is #229's, not #225's. Neither part
+changes a pinned signature without an amendment. The Boxes stay out of
+the `exports` map and the root entry until the wiring (#227).

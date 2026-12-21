@@ -292,6 +292,16 @@ describe('box: the way in for a Result in hand (#51)', () => {
     >()
   })
 
+  it('explicit type arguments supply the arms of a raw value, even one that may be an Error', () => {
+    expectTypeOf(
+      Result.box<{ id: number }, never>(load()).unbox(),
+    ).toEqualTypeOf<Success<{ id: number }, never>>()
+    // …where inference keeps the Error arm.
+    expectTypeOf(Result.box(load()).unbox()).toEqualTypeOf<
+      ResultIndex<{ id: number }, Error>
+    >()
+  })
+
   it('the poison overload catches a Box handed back in — soft, like the guard statics', () => {
     expectTypeOf(
       Result.box(Result.box(UserFactory.from({ id: 'u1' }))),
@@ -408,6 +418,37 @@ describe('fan-in: collect and attempt are static ways in, at parity with /result
     const whole = collect(load())
     void whole
     expectTypeOf(Result.collect(load()).unbox()).toEqualTypeOf<typeof whole>()
+    // A void part hides one too.
+    const voidPart = collect({ part: voidInput })
+    void voidPart
+    expectTypeOf(Result.collect({ part: voidInput }).unbox()).toEqualTypeOf<
+      typeof voidPart
+    >()
+    expectTypeOf(Result.collect({ part: voidInput }).unbox()).toEqualTypeOf<
+      Success<{ readonly part: void }, never>
+    >()
+  })
+
+  it('a part typed object adds Error to the error arm, as with result/collect', () => {
+    const wide = collect({ part: getPart() })
+    void wide
+    expectTypeOf(Result.collect({ part: getPart() }).unbox()).toEqualTypeOf<
+      typeof wide
+    >()
+    expectTypeOf(Result.collect({ part: getPart() }).unbox()).toEqualTypeOf<
+      ResultIndex<{ readonly part: object }, Error>
+    >()
+  })
+
+  it('a typed Result can carry a hidden Error in through success, where result keeps an Error arm (inherited limit)', () => {
+    const annotated: ResultIndex<{ id: number }, Err<1>> = success(load())
+    void annotated
+    expectTypeOf(
+      Result.collect({ part: success(load()) }).unbox(),
+    ).toEqualTypeOf<Success<{ readonly part: { id: number } }, never>>()
+    expectTypeOf(
+      Result.collect({ part: result(load()) }).unbox(),
+    ).toEqualTypeOf<ResultIndex<{ readonly part: { id: number } }, Error>>()
   })
 
   it('a parts object typed to fit an Error subclass reaches build, as with result/collect (inherited limit)', () => {
@@ -419,6 +460,14 @@ describe('fan-in: collect and attempt are static ways in, at parity with /result
     expectTypeOf(
       Result.collect(load(), (p) => ({ got: Object.keys(p) })).unbox(),
     ).toEqualTypeOf<Success<{ got: string[] }, never>>()
+    // A build that returns its argument is typed a Success all the same.
+    const same = Result.collect(load(), (p) => {
+      expectTypeOf(p).toEqualTypeOf<{ readonly id: number }>()
+      return p
+    })
+    expectTypeOf(same.unbox()).toEqualTypeOf<
+      Success<{ readonly id: number }, never>
+    >()
   })
 
   it('a body returning a type an Error subclass fits puts a Failure in the value arm, as result/attempt does (inherited limit)', () => {
@@ -450,6 +499,24 @@ describe('fan-in: collect and attempt are static ways in, at parity with /result
     })
   })
 
+  it('the contextual take accepts an object or void part and refuses a raw { id: number }, as with result/attempt', () => {
+    Result.attempt<number, Err<1>>((take) => {
+      expectTypeOf(take).toEqualTypeOf<Take<Err<1>>>()
+      take(getPart())
+      take(voidInput)
+      // @ts-expect-error — a raw { id: number } is no Result, null, undefined or void
+      take(load())
+      return 1
+    })
+    attempt<number, Err<1>>((take) => {
+      take(getPart())
+      take(voidInput)
+      // @ts-expect-error — a raw { id: number } is no Result, null, undefined or void
+      take(load())
+      return 1
+    })
+  })
+
   it('attempt with an unannotated take holds the default Error arm', () => {
     expectTypeOf(
       Result.attempt((take) => take(count) + 1).unbox(),
@@ -466,6 +533,8 @@ describe('fan-in: collect and attempt are static ways in, at parity with /result
     })
     // @ts-expect-error — a body that returns an Error is refused
     Result.attempt(() => new RangeError())
+    // @ts-expect-error — a body typed to return object may return an Error
+    Result.attempt(() => getPart())
   })
 
   it('a part typed object hides a Failure outside E, as with result/attempt (inherited limit)', () => {

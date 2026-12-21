@@ -2,7 +2,8 @@ import { runInNewContext } from 'node:vm'
 import { describe, expect, it, vi } from 'vitest'
 import { Maybe } from './box.js'
 import * as free from './index.js'
-import { failure, success } from '../result/index.js'
+import { failure, isSuccess, success } from '../result/index.js'
+import type { Result } from '../result/index.js'
 
 /* Values a truthiness or `== null` check would take for a Nothing. */
 const falsyJusts = [0, '', false, null, NaN]
@@ -85,6 +86,14 @@ describe('fromResult', () => {
     }
     expect(Maybe.fromResult(inherits as never).unbox()).toBeUndefined()
     expect(free.fromResult(inherits as never)).toBeUndefined()
+  })
+
+  it('holds a plain Error-shaped object, which failure takes, as a Just', () => {
+    const invalid = { name: 'Error', message: 'invalid' }
+    const failed: Result<number, typeof invalid> = failure(invalid)
+    expect(isSuccess(failed)).toBe(true)
+    expect(free.fromResult(failed)).toBe(invalid)
+    expect(Maybe.fromResult(failed).unbox()).toBe(invalid)
   })
 
   it('consults no Symbol.hasInstance hook', () => {
@@ -194,6 +203,12 @@ describe('recovery', () => {
     expect(fn.mock.calls).toEqual([[]])
   })
 
+  it('both take null as the recovery value, and hold it as null', () => {
+    const missing = Maybe.nothing<string | null>()
+    expect(missing.orElse(null).unbox()).toBeNull()
+    expect(missing.fallback(() => null).unbox()).toBeNull()
+  })
+
   it('assertJust passes a Just on, null and other falsy ones included', () => {
     for (const value of falsyJusts) {
       expect(Maybe.from(value).assertJust('boom').unbox()).toBe(value)
@@ -274,6 +289,12 @@ describe('terminals', () => {
       n === undefined ? 'none' : `got ${String(n)}`
     expect(Maybe.from<number>(5).unbox(describeIt)).toBe('got 5')
     expect(absent().unbox(describeIt)).toBe('none')
+  })
+
+  it('unbox(fn) runs fn once, on the very value held, a null included', () => {
+    const fold = vi.fn((_: unknown) => 'folded')
+    expect(Maybe.from(null).unbox(fold)).toBe('folded')
+    expect(fold.mock.calls).toEqual([[null]])
   })
 
   it('unbox(fn) hands back exactly what fn returns', () => {

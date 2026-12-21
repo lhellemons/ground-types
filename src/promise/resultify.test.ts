@@ -13,7 +13,7 @@ import {
 import { RejectionError } from './types.js'
 
 describe('resultify', () => {
-  it('always resolves, with a Result', async () => {
+  it('resolves with a Result, whether the promise resolves or rejects', async () => {
     await expect(resultify(fail, Promise.resolve('success'))).resolves.toEqual(
       success('success'),
     )
@@ -23,6 +23,16 @@ describe('resultify', () => {
     await expect(
       resultify(recoverWith('recovered'), Promise.reject('some reason')),
     ).resolves.toEqual(success('recovered'))
+  })
+
+  it('rejects with what mapRejection throws', async () => {
+    const thrown = { code: 'plain' }
+    const mapRejection = () => {
+      throw thrown
+    }
+    await expect(
+      resultify(mapRejection, Promise.reject(new Error('down'))),
+    ).rejects.toBe(thrown)
   })
 
   it('resolves even when the rejection reason cannot be rendered', async () => {
