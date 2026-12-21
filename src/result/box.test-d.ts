@@ -239,7 +239,7 @@ describe('box: the way in for a Result in hand (#51)', () => {
     >()
   })
 
-  it("exactness is promised for a Result only: a raw value is held as a Result of itself with a plain Error arm, which is from's result for an object and not for a primitive", () => {
+  it("exactness is promised for a Result only: a raw value is held as inference makes of it, which is from's result for an object and not for a primitive", () => {
     expectTypeOf(Result.box(rawUser).unbox()).toEqualTypeOf<
       ResultIndex<BoxUser, Error>
     >()
@@ -284,11 +284,33 @@ describe('box: the way in for a Result in hand (#51)', () => {
     expectTypeOf(Result.from(other).unbox()).toEqualTypeOf<
       Failure<never, Other>
     >()
+    // So does a plain object of an Error's shape, a Success at run time.
+    const shaped = { name: 'Error', message: 'invalid' }
+    void shaped
+    expectTypeOf(Result.box(shaped).unbox()).toEqualTypeOf<
+      Failure<typeof shaped, typeof shaped>
+    >()
+    expectTypeOf(Result.from(shaped).unbox()).toEqualTypeOf<
+      Failure<never, typeof shaped>
+    >()
+    // any stays any, through both
+    expectTypeOf(Result.box(JSON.parse('0')).unbox()).toBeAny()
+    expectTypeOf(Result.from(JSON.parse('0')).unbox()).toBeAny()
     expectTypeOf(Result.from(primitiveUnion).unbox()).toEqualTypeOf<
       ResultIndex<string | number, never>
     >()
     expectTypeOf(Result.from(unknownInput).unbox()).toEqualTypeOf<
       ResultIndex<unknown, Error>
+    >()
+  })
+
+  it('explicit type arguments supply the arms of a raw value, even one that may be an Error', () => {
+    expectTypeOf(
+      Result.box<{ id: number }, never>(load()).unbox(),
+    ).toEqualTypeOf<Success<{ id: number }, never>>()
+    // …where inference keeps the Error arm.
+    expectTypeOf(Result.box(load()).unbox()).toEqualTypeOf<
+      ResultIndex<{ id: number }, Error>
     >()
   })
 
@@ -408,6 +430,40 @@ describe('fan-in: collect and attempt are static ways in, at parity with /result
     const whole = collect(load())
     void whole
     expectTypeOf(Result.collect(load()).unbox()).toEqualTypeOf<typeof whole>()
+    expectTypeOf(Result.collect(load()).unbox()).toEqualTypeOf<
+      Success<{ readonly id: number }, never>
+    >()
+    // A void part hides one too.
+    const voidPart = collect({ part: voidInput })
+    void voidPart
+    expectTypeOf(Result.collect({ part: voidInput }).unbox()).toEqualTypeOf<
+      typeof voidPart
+    >()
+    expectTypeOf(Result.collect({ part: voidInput }).unbox()).toEqualTypeOf<
+      Success<{ readonly part: void }, never>
+    >()
+  })
+
+  it('a part typed object adds Error to the error arm, as with result/collect', () => {
+    const wide = collect({ part: getPart() })
+    void wide
+    expectTypeOf(Result.collect({ part: getPart() }).unbox()).toEqualTypeOf<
+      typeof wide
+    >()
+    expectTypeOf(Result.collect({ part: getPart() }).unbox()).toEqualTypeOf<
+      ResultIndex<{ readonly part: object }, Error>
+    >()
+  })
+
+  it('a typed Result can carry a hidden Error in through success, where result keeps an Error arm (inherited limit)', () => {
+    const annotated: ResultIndex<{ id: number }, Err<1>> = success(load())
+    void annotated
+    expectTypeOf(
+      Result.collect({ part: success(load()) }).unbox(),
+    ).toEqualTypeOf<Success<{ readonly part: { id: number } }, never>>()
+    expectTypeOf(
+      Result.collect({ part: result(load()) }).unbox(),
+    ).toEqualTypeOf<ResultIndex<{ readonly part: { id: number } }, Error>>()
   })
 
   it('a parts object typed to fit an Error subclass reaches build, as with result/collect (inherited limit)', () => {
@@ -419,6 +475,20 @@ describe('fan-in: collect and attempt are static ways in, at parity with /result
     expectTypeOf(
       Result.collect(load(), (p) => ({ got: Object.keys(p) })).unbox(),
     ).toEqualTypeOf<Success<{ got: string[] }, never>>()
+    // A build that returns its argument is typed a Success all the same.
+    const freeSame = collect(load(), (p) => {
+      expectTypeOf(p).toEqualTypeOf<{ readonly id: number }>()
+      return p
+    })
+    void freeSame
+    const same = Result.collect(load(), (p) => {
+      expectTypeOf(p).toEqualTypeOf<{ readonly id: number }>()
+      return p
+    })
+    expectTypeOf(same.unbox()).toEqualTypeOf<typeof freeSame>()
+    expectTypeOf(same.unbox()).toEqualTypeOf<
+      Success<{ readonly id: number }, never>
+    >()
   })
 
   it('a body returning a type an Error subclass fits puts a Failure in the value arm, as result/attempt does (inherited limit)', () => {
@@ -450,6 +520,24 @@ describe('fan-in: collect and attempt are static ways in, at parity with /result
     })
   })
 
+  it('the contextual take accepts an object or void part and refuses a raw { id: number }, as with result/attempt', () => {
+    Result.attempt<number, Err<1>>((take) => {
+      expectTypeOf(take).toEqualTypeOf<Take<Err<1>>>()
+      take(getPart())
+      take(voidInput)
+      // @ts-expect-error — a raw { id: number } is no Result, null, undefined or void
+      take(load())
+      return 1
+    })
+    attempt<number, Err<1>>((take) => {
+      take(getPart())
+      take(voidInput)
+      // @ts-expect-error — a raw { id: number } is no Result, null, undefined or void
+      take(load())
+      return 1
+    })
+  })
+
   it('attempt with an unannotated take holds the default Error arm', () => {
     expectTypeOf(
       Result.attempt((take) => take(count) + 1).unbox(),
@@ -466,6 +554,8 @@ describe('fan-in: collect and attempt are static ways in, at parity with /result
     })
     // @ts-expect-error — a body that returns an Error is refused
     Result.attempt(() => new RangeError())
+    // @ts-expect-error — a body typed to return object may return an Error
+    Result.attempt(() => getPart())
   })
 
   it('a part typed object hides a Failure outside E, as with result/attempt (inherited limit)', () => {

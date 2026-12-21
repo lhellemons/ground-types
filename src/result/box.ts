@@ -42,8 +42,9 @@ export type Result<T, E extends Error = Error> = import('./index.js').Result<
 /**
  * Refuses a `Result.success` value whose type may be an `Error`, surfacing
  * the diagnostic as a readable string naming `Result.from`: the Box's
- * wording of `/result`'s `NotPossiblyAnError`, which judges the value and
- * whose known limits it shares (docs/adr/0001-unboxed-maybe-and-result.md).
+ * wording of `/result`'s `NotPossiblyAnError`, which judges the type, not
+ * the value, and whose known limits it shares
+ * (docs/adr/0001-unboxed-maybe-and-result.md).
  */
 export type NotPossiblyAnErrorBox<T> =
   NotPossiblyAnError<T> extends string
@@ -98,17 +99,22 @@ class ResultBox<R> {
    * Boxes a `Result` already in hand — a factory's output, a combinator
    * chain's result — with both arms exact and no type arguments needed.
    * The way in {@link from} cannot be for a whole object-valued `Result`.
-   * Exactness is promised for a `Result` only. A raw value may compile
-   * and is then held as a `Result` of itself with an `Error` arm:
+   * Exactness is promised for a `Result` only. A raw value may compile, and
+   * is then held as whatever inference makes of it. For example,
    * `Result.box(5)` holds `Result<5, Error>` where `Result.from(5)` holds
-   * `Result<number, never>`. A non-`Error` object such as `{ id: string }`
-   * and a `void` value are held as `from` holds them. A concrete `Error`
-   * subclass is held as a `Failure` of itself: `Result.box(other)` holds
-   * `Failure<Other, Other>` where `from` holds `Failure<never, Other>`. An
-   * `unknown` value and some unions (`string | number`) do not compile,
-   * while others (`boolean`) do; use `from` for a raw value. A `Success`
-   * narrowed out of a `Result` whose value type has
-   * a nullish member is held with that whole value type
+   * `Result<number, never>`, while `{ id: string }` and `void` are held as
+   * `from` holds them, with an `Error` arm. A value whose type fits `Error`
+   * is held as a `Failure` of itself, be it an `Error` subclass
+   * (`Result.box(other)` holds `Failure<Other, Other>` where `from` holds
+   * `Failure<never, Other>`) or a plain object of that shape
+   * (`{ name: 'Error', message: 'invalid' }`), which is a `Success` at run
+   * time. An `any` stays `any`. An `unknown` value and some unions
+   * (`string | number`) do not compile, while others (`boolean`) do. Explicit
+   * type arguments supply the arms instead:
+   * `Result.box<{ id: number }, never>(value)` holds no error arm, even if
+   * the `{ id: number }` it is given is an `Error`. Use `from` for a raw
+   * value. A `Success` narrowed out of a `Result` whose value type has a
+   * nullish member is held with that whole value type
    * (docs/adr/0005-box-classes.md). `Result` has the only `box`.
    */
   static box<T, E extends Error>(
@@ -126,7 +132,10 @@ class ResultBox<R> {
    * chain's error union holds exactly what its links contribute
    * (docs/adr/0005-box-classes.md). A value whose type may be an `Error`
    * is refused with {@link NotPossiblyAnErrorBox}'s message naming
-   * {@link from}.
+   * {@link from}. The guard judges the type, an explicit type argument
+   * included, so an `Error` behind `any`, `void` or an object type that a
+   * plain `Error` does not fit but an `Error` subclass can is not refused:
+   * `Result.success<{ id: number }>(new Other())` compiles.
    */
   static success<T extends NotPossiblyAnErrorBox<T>, E extends Error = never>(
     value: T,
@@ -168,16 +177,29 @@ class ResultBox<R> {
    * contract. The Box holds the first `Failure` among the parts, or a
    * `Success` holding the parts with every member unboxed. With `build`,
    * `build` runs on those unboxed parts and the Box holds what it returns,
-   * a plain value or a `Result`. A part, or a `build` return, whose type
-   * an `Error` subclass fits (`object`, an object type such as
-   * `{ id: number }`) can carry a `Failure` outside the held error arm:
+   * a plain value or a `Result`.
+   *
+   * A part whose type an `Error` subclass fits (`void`, an object type such
+   * as `{ id: number }`) can carry a `Failure` outside the held error arm:
    * the type puts it in the value arm, while at run time it is still a
-   * `Failure`. A parts object of such a type that is an `Error` is a
-   * `Failure` at run time without `build`, while the type holds a
-   * `Success`; with `build`, `build` receives the `Error` as its parts and
-   * the Box holds what `build` returns, the `Failure` lost. Give parts and
-   * `build` types no `Error` fits, or typed `Result`s, whose declared error
-   * arm holds the `Failure`. {@link attempt} is the imperative counterpart.
+   * `Failure`. A part typed `object` adds `Error` to the error arm instead.
+   * A `build` return of any of these types, `object` included, can carry
+   * one outside the error arm.
+   *
+   * A whole parts object typed `{ id: number }` can itself be an `Error`,
+   * which the held type does not say. Its own string-keyed properties,
+   * enumerable or not, are read first, as for any parts object: the first
+   * that is an `Error`, such as its `cause`, is the `Failure` the Box
+   * holds, and `build` does not run. With no such property the Box holds
+   * the object itself, a `Failure`, or, with `build`, what `build` returns
+   * for it.
+   *
+   * Declare the failures you intend in the error arm, and keep value types
+   * clear of types an `Error` subclass fits. A `Result` annotation alone
+   * is not enough: `success(value)` of a `{ id: number }` that is an
+   * `Error` fits `Result<{ id: number }, Invalid>`, where `result(value)`
+   * keeps an `Error` arm. Hand over an object of parts made for the call, not a
+   * value of such a type. {@link attempt} is the imperative counterpart.
    */
   static collect<P extends Parts & CollectGuard<P>>(
     parts: P,
@@ -208,8 +230,11 @@ class ResultBox<R> {
    * whose type an `Error` subclass fits (`void`, an object type such as
    * `{ id: number }`; an `object` return is refused) can carry a `Failure`
    * the type puts in the value arm, while at run time it is still a
-   * `Failure`. Hand `take` typed Results and return a type no `Error`
-   * fits. {@link collect} is the declarative counterpart.
+   * `Failure`. Hand `take` Results that declare their failures in the
+   * error arm and whose value types no `Error` fits, since a `Result`
+   * annotation alone does not rule out a hidden one (see {@link collect}),
+   * and return a type no `Error` fits. {@link collect} is the declarative
+   * counterpart.
    */
   static attempt<T extends AttemptGuard<T>, E extends Error = Error>(
     body: (take: Take<E>) => T,

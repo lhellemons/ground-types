@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { fail, recoverWith, resultify } from './resultify.js'
 import { AbortablePromise } from './abortable.js'
 import { isAbortError } from '../abort/index.js'
@@ -13,7 +13,7 @@ import {
 import { RejectionError } from './types.js'
 
 describe('resultify', () => {
-  it('always resolves, with a Result', async () => {
+  it('resolves with a Result, whether the promise resolves or rejects', async () => {
     await expect(resultify(fail, Promise.resolve('success'))).resolves.toEqual(
       success('success'),
     )
@@ -25,11 +25,45 @@ describe('resultify', () => {
     ).resolves.toEqual(success('recovered'))
   })
 
+  it('passes a fulfilment value through as it is, an Error included', async () => {
+    const error = new RangeError('fulfilled')
+    const mapRejection = vi.fn(fail)
+    const lifted = await resultify(mapRejection, Promise.resolve(error))
+    expect(lifted).toBe(error)
+    expect(isFailure(lifted)).toBe(true)
+    expect(mapRejection).not.toHaveBeenCalled()
+  })
+
+  it('rejects with what mapRejection throws, having called it once with the reason', async () => {
+    const reason = new Error('down')
+    const thrown = { code: 'plain' }
+    const mapRejection = vi.fn((_: unknown) => {
+      throw thrown
+    })
+    await expect(resultify(mapRejection, Promise.reject(reason))).rejects.toBe(
+      thrown,
+    )
+    expect(mapRejection.mock.calls).toEqual([[reason]])
+    expect(mapRejection.mock.calls[0]?.[0]).toBe(reason)
+  })
+
+  it('rejects when mapRejection returns a thenable that rejects', async () => {
+    class DeferredError extends Error {
+      then(_: unknown, reject: (reason: unknown) => void) {
+        reject('late')
+      }
+    }
+    const mapRejection = vi.fn(() => failure(new DeferredError()))
+    await expect(
+      resultify(mapRejection, Promise.reject<number>('down')),
+    ).rejects.toBe('late')
+    expect(mapRejection).toHaveBeenCalledTimes(1)
+  })
+
   it('resolves even when the rejection reason cannot be rendered', async () => {
     // RejectionError exists for reasons that are not well-behaved Errors — and
     // a symbol or a null-prototype object throws when interpolated into a
-    // message. That throw escaped `fail` and rejected the lifted promise,
-    // breaking the one thing resultify promises.
+    // message. That throw escaped `fail` and rejected the lifted promise.
     const symbol = Symbol('unrenderable')
     const noPrototype = Object.create(null) as object
 

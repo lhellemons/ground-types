@@ -143,11 +143,11 @@ export function result<V, E extends Error = ErrorArmOf<V>>(
  * `undefined`), and a type a plain `Error` fits (`{ message: string }`, a
  * class whose members an `Error` has). Three things that can hold an
  * `Error` pass: `any`, as it passes every constraint; `void` (a
- * `() => Error` is assignable to a `() => void`); and an object type that
- * only an `Error` subclass fits (a plain interface, a DTO, a class
- * instance without private members). With an explicit type argument it
- * judges the argument, not the value. An unresolved type parameter is
- * refused, so generic code casts instead. See
+ * `() => Error` is assignable to a `() => void`); and an object type that a
+ * plain `Error` does not fit but an `Error` subclass can (a plain
+ * interface, a DTO, a class instance without private members). With an
+ * explicit type argument it judges the argument, not the value. An unresolved
+ * type parameter is refused, so generic code casts instead. See
  * docs/adr/0001-unboxed-maybe-and-result.md.
  */
 export type NotPossiblyAnError<T> = [Extract<T, Error>] extends [never]

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
   ThrownError,
   attempt,
@@ -421,6 +421,45 @@ describe('collect', () => {
       // @ts-expect-error - the runtime check is the case under test
       expect(thrownBy(() => collect(bad))).toBeInstanceOf(TypeError)
     }
+  })
+
+  describe('a parts object that is itself an Error', () => {
+    class Other extends Error {
+      readonly id = 1
+    }
+    const parts = (error: Other): { id: number } => error
+
+    it('is the Failure returned without a build', () => {
+      const other = new Other('whole')
+      expect(collect(parts(other))).toBe(other)
+      expect(isFailure(collect(parts(other)))).toBe(true)
+    })
+
+    it('has its own properties read first: an Error-valued cause is the Failure returned, and build never runs', () => {
+      const cause = new RangeError('cause')
+      const other = new Other('whole', { cause })
+      const build = vi.fn(() => 'built')
+      expect(collect(parts(other))).toBe(cause)
+      expect(collect(parts(other), build)).toBe(cause)
+      expect(build).not.toHaveBeenCalled()
+    })
+
+    it('has only its own string-keyed properties scanned: an Error at a symbol key does not stop build', () => {
+      const other = Object.assign(new Other('whole'), {
+        [Symbol('hidden')]: new RangeError('hidden'),
+      })
+      expect(collect(parts(other), () => 'built')).toBe('built')
+    })
+
+    it('reaches build when no property fails, and build decides the result', () => {
+      const other = new Other('whole')
+      const built = collect(parts(other), (p) => ({ got: Object.keys(p) }))
+      expect(built).toEqual({ got: ['id'] })
+      expect(isSuccess(built)).toBe(true)
+      const same = collect(parts(other), (p) => p)
+      expect(same).toBe(other)
+      expect(isFailure(same)).toBe(true)
+    })
   })
 
   describe('with a build step', () => {

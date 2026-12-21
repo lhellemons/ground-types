@@ -6,10 +6,12 @@ import type { CurryableMapper, Mapper } from '../fn/index.js'
 import { RejectionError } from './types.js'
 
 /**
- * Lifts a promise that may reject into one that never rejects, resolving with
- * a {@link Result} instead. A resolution becomes a `Success`; a rejection goes
- * to `mapRejection`, which decides what Result to resolve with — {@link fail}
- * to report it as a `Failure`, {@link recoverWith} to substitute a default.
+ * Lifts a promise that may reject into a promise of a {@link Result}. A
+ * fulfilment value passes through as it is: a `Success`, unless it is an
+ * `Error`. Every rejection goes to `mapRejection`, which decides what Result
+ * to resolve with — {@link fail} to report it as a `Failure`,
+ * {@link recoverWith} to substitute a default. The lifted promise rejects when
+ * `mapRejection` throws or returns a thenable that rejects.
  *
  * The lifted promise is a plain `Promise`, never an `AbortablePromise`, even
  * when the promise it lifts is one — one abortable handle, so abort has one
