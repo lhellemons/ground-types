@@ -381,6 +381,10 @@ absent from the exports map.
   reaches, not what it counts: `Maybe`, `Result`, and `Fn` land at
   0.27–0.57 kB gzip; `Call` is ~1 kB because `Call.prototype.abortable`
   reaches `AbortablePromise`. Recorded, not acted on.
+  **Update, 2026-12-21:** with the bodies built (#226), a class import
+  bundled and minified with esbuild and compressed with `gzip -9` is
+  about 1.3 kB for `Fn`, because `Fn.prototype.tryCatch` reaches
+  `result/tryCatch`, and about 1.9 kB for `Call`.
 - **The surface ships with its implementation, in a minor release, and
   nothing publishes before that.** (The original plan named 0.4.0;
   **Update, 2026-12-20:** the wiring and release are #227's, with no

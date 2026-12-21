@@ -5,7 +5,9 @@
    clauses fail, and fail in the direction that hands the *class* the type
    meaning. See docs/adr/0005-box-classes.md. */
 
+import { compose, constant, identity, pipe } from './index.js'
 import type { Mapper } from './index.js'
+import { tryCatch } from '../result/index.js'
 import type { NotAPromise, Result } from '../result/index.js'
 
 /**
@@ -47,12 +49,16 @@ export type NotAsync<R extends AnyFn> =
     ? 'This function returns a Promise (or thenable) — tryCatch is the synchronous lift; use call/resultify or promise/resultify instead'
     : unknown
 
-/** Every member throws: the surface is pinned ahead of its implementation. */
-function notImplemented(..._args: unknown[]): never {
-  throw new Error(
-    'Not implemented — the Box surface is pinned, not built; see docs/adr/0005-box-classes.md',
-  )
-}
+/* The free functions behind the members that restate their signatures,
+   typed to take a forwarded argument list: the steps of a ladder, or
+   `tryCatch`'s handler, whose absence (never an `undefined`) selects the
+   default one. */
+const pipeAll = pipe as (value: unknown, ...fns: AnyFn[]) => unknown
+const composeAll = compose as (...fns: AnyFn[]) => Mapper<unknown, unknown>
+const liftThrows = tryCatch as <T, Args extends unknown[], E extends Error>(
+  fn: (...args: Args) => T,
+  ...errorHandler: [] | [Mapper<unknown, Result<T, E>>]
+) => (...args: Args) => Result<T, E>
 
 /**
  * The Fn Box: a transient chain builder over a function of any arity (see
@@ -64,13 +70,23 @@ function notImplemented(..._args: unknown[]): never {
  * directions (docs/adr/0005-box-classes.md).
  */
 class FnBox<R extends AnyFn> {
-  private constructor() {
-    /* Instances come only from the static factory. */
+  readonly #held: R
+
+  /* Instances come only from the static factories. */
+  private constructor(held: R) {
+    this.#held = held
+  }
+
+  /* The held function, typed by the parameter list and return its members
+     restate. Read it into a local before calling it: called as a property,
+     it would receive this Box as its `this`. */
+  get #callable(): (...args: Parameters<R>) => ReturnType<R> {
+    return this.#held as unknown as (...args: Parameters<R>) => ReturnType<R>
   }
 
   /** Boxes a function of any arity. */
   static from<F extends AnyFn>(fn: F): FnBox<F> {
-    return notImplemented(fn)
+    return new FnBox(fn)
   }
 
   /**
@@ -79,7 +95,7 @@ class FnBox<R extends AnyFn> {
    * static takes none and hands back the Box of the Mapper.
    */
   static identity<T>(): FnBox<Mapper<T, T>> {
-    return notImplemented()
+    return new FnBox<Mapper<T, T>>(identity)
   }
 
   /**
@@ -87,7 +103,7 @@ class FnBox<R extends AnyFn> {
    * the counterpart of `fn/constant`.
    */
   static constant<T>(t: T): FnBox<(..._: unknown[]) => T> {
-    return notImplemented(t)
+    return new FnBox(constant(t))
   }
 
   /**
@@ -169,16 +185,18 @@ class FnBox<R extends AnyFn> {
     f9: Mapper<I, J>,
     f10: Mapper<J, U>,
   ): FnBox<(...args: Parameters<R>) => U>
-  pipe(...fns: AnyFn[]): never {
-    return notImplemented(...fns)
+  pipe(...fns: AnyFn[]): FnBox<(...args: Parameters<R>) => unknown> {
+    const held = this.#callable
+    return new FnBox((...args: Parameters<R>) => pipeAll(held(...args), ...fns))
   }
 
   /**
    * Prepends steps right to left — the counterpart of `fn/compose`, with
    * the held function as the last step: `box.compose(g).apply(x)` runs `g`
    * first. Unary subjects only (see {@link UnaryInput}) — prepending
-   * replaces the whole parameter list. Typed up to ten steps, like
-   * `compose`.
+   * replaces the whole parameter list — so a subject that takes nothing,
+   * or whose one parameter is optional, is refused too. Typed up to ten
+   * steps, like `compose`.
    */
   compose<X, A extends UnaryInput<R>>(
     g1: Mapper<X, A>,
@@ -255,8 +273,8 @@ class FnBox<R extends AnyFn> {
     g9: Mapper<B, C>,
     g10: Mapper<X, B>,
   ): FnBox<Mapper<X, ReturnType<R>>>
-  compose(...gns: AnyFn[]): never {
-    return notImplemented(...gns)
+  compose(...gns: AnyFn[]): FnBox<Mapper<unknown, unknown>> {
+    return new FnBox(composeAll(this.#held, ...gns))
   }
 
   /**
@@ -264,7 +282,11 @@ class FnBox<R extends AnyFn> {
    * counterpart of `result/tryCatch`, as a chaining member: `resultify`'s
    * synchronous twin. The default handler keeps a thrown `Error` as it
    * was, wrapping anything else in `ThrownError`; supply one to translate
-   * or recover. Synchronous subjects only (see {@link NotAsync}).
+   * or recover. Synchronous subjects only (see {@link NotAsync}). Unlike
+   * that of `result/tryCatch`, its signature admits no list of error
+   * classes — pass `result/catchOnly(...)` as the handler — and does not
+   * refuse a generator function: calling one only creates its generator,
+   * so what its body throws is not caught.
    */
   tryCatch(
     this: NotAsync<R> extends string ? NotAsync<R> : FnBox<R>,
@@ -275,14 +297,16 @@ class FnBox<R extends AnyFn> {
   ): FnBox<(...args: Parameters<R>) => Result<ReturnType<R>, E>>
   tryCatch<E extends Error>(
     this: NotAsync<R> extends string ? NotAsync<R> : FnBox<R>,
-    errorHandler?: Mapper<unknown, Result<ReturnType<R>, E>>,
+    ...errorHandler: [] | [Mapper<unknown, Result<ReturnType<R>, E>>]
   ): FnBox<(...args: Parameters<R>) => Result<ReturnType<R>, E>> {
-    return notImplemented(errorHandler)
+    const held = (this as FnBox<R>).#callable
+    return new FnBox(liftThrows(held, ...errorHandler))
   }
 
   /** Terminal: runs the held function with its own parameter list. */
   apply(...args: Parameters<R>): ReturnType<R> {
-    return notImplemented(...args)
+    const held = this.#callable
+    return held(...args)
   }
 
   /** Terminal: hands back the held function. */
@@ -293,13 +317,17 @@ class FnBox<R extends AnyFn> {
    * (docs/adr/0003-currying.md), and a compile error.
    */
   unbox<U>(fn: (fn: R) => U): U
-  unbox<U>(fn?: (fn: R) => U): R | U {
-    return notImplemented(fn)
+  unbox<U>(...fn: [] | [(fn: R) => U]): R | U {
+    if (fn.length === 0) {
+      return this.#held
+    }
+    const [fold] = fn
+    return fold(this.#held)
   }
 
   /** Terminal: the held function, as a property read. */
   get fn(): R {
-    return notImplemented()
+    return this.#held
   }
 }
 

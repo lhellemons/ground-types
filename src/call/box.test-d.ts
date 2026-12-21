@@ -2,6 +2,7 @@ import { describe, expectTypeOf, it } from 'vitest'
 import { Call } from './box.js'
 import { Fn } from '../fn/box.js'
 import type { NotAbortable } from './box.js'
+import * as free from './index.js'
 import type { AbortableCall, AsyncCall, Call as CallIndex } from './index.js'
 import type { AbortablePromise } from '../promise/index.js'
 import type { Result } from '../result/index.js'
@@ -120,6 +121,46 @@ describe('what must not compile', () => {
     // @ts-expect-error — unbox first; the boxed form has no spellable type
     const stored: Call<User, Id> = Call.from(lookup)
     void stored
+  })
+})
+
+describe('parity with the /call functions', () => {
+  it('each lift holds what its counterpart returns', () => {
+    expectTypeOf(Call.from(mayBeSync).abortable().call).toEqualTypeOf(
+      free.abortable(mayBeSync),
+    )
+    expectTypeOf(Call.from(mayBeSync).resultify(fail).call).toEqualTypeOf(
+      free.resultify(fail, mayBeSync),
+    )
+  })
+
+  it('.call is what unbox() hands back, and the fold receives it', () => {
+    expectTypeOf(Call.from(lookup).call).toEqualTypeOf(lookup)
+    Call.from(lookup).unbox((c) => {
+      expectTypeOf(c).toEqualTypeOf(lookup)
+    })
+  })
+})
+
+describe('a Call that takes nothing', () => {
+  it('typed as a Call<O>, invokes with no argument, lifted or not', () => {
+    const load = null as unknown as CallIndex<User>
+    expectTypeOf(Call.from(load).invoke()).toEqualTypeOf<User | Promise<User>>()
+    expectTypeOf(Call.from(load).abortable().invoke()).toEqualTypeOf<
+      AbortablePromise<User>
+    >()
+  })
+
+  it('inferred from a function with no parameters, takes undefined', () => {
+    const load = null as unknown as () => User
+    expectTypeOf(Call.from(load).invoke(undefined)).toEqualTypeOf<User>()
+    // @ts-expect-error — its input is typed undefined, which is not optional
+    Call.from(load).invoke()
+  })
+
+  it('a function of two arguments is no Call', () => {
+    // @ts-expect-error — a Call takes one input
+    Call.from((a: number, b: number) => a + b)
   })
 })
 
