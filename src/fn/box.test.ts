@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { Fn } from './box.js'
 import * as free from './index.js'
 import { catchOnly, failure, ThrownError } from '../result/index.js'
+import type { Result } from '../result/index.js'
 
 /* Values a truthiness or nullish check would treat apart. */
 const edgeValues = [undefined, null, 0, '', false, NaN]
@@ -185,6 +186,15 @@ describe('compose', () => {
     expect(held.mock.calls).toEqual([[3]])
   })
 
+  it('runs everything again on each apply', () => {
+    const held = vi.fn((n: number) => n + 1)
+    const step = vi.fn((s: string) => s.length)
+    const box = Fn.from(held).compose(step)
+    expect([box.apply('abc'), box.apply('')]).toEqual([4, 1])
+    expect(step.mock.calls).toEqual([['abc'], ['']])
+    expect(held.mock.calls).toEqual([[3], [0]])
+  })
+
   it.each(edgeValues)('gives the held function %s like any other', (value) => {
     const held = vi.fn((_: unknown) => value)
     const step = vi.fn((_: unknown) => value)
@@ -290,12 +300,31 @@ describe('tryCatch', () => {
     expect(thrownBy(() => lift(bug).apply())).toBe(bug)
   })
 
-  it('refuses an explicit undefined handler at once, as result/tryCatch does', () => {
+  it('refuses an explicit undefined or null handler at once, as result/tryCatch does', () => {
     const held = vi.fn(() => 0)
     const box = Fn.from(held)
     // @ts-expect-error — only an absent handler selects the default
     expect(() => box.tryCatch(undefined)).toThrow(TypeError)
+    // @ts-expect-error — only an absent handler selects the default
+    expect(() => box.tryCatch(null)).toThrow(TypeError)
     expect(held).not.toHaveBeenCalled()
+  })
+
+  it('hands back an Error the held function returns, past the handler', () => {
+    const error = new RangeError('returned')
+    const handler = vi.fn((_: unknown) => new TypeError('handled'))
+    const box = Fn.from((): Error => error)
+    expect(box.tryCatch(handler).apply()).toBe(error)
+    expect(handler).not.toHaveBeenCalled()
+  })
+
+  it('leaves the Box it was called on as it was', () => {
+    const error = new RangeError('boom')
+    const held = throwing(error)
+    const box = Fn.from(held)
+    expect(box.tryCatch().apply()).toBe(error)
+    expect(box.unbox()).toBe(held)
+    expect(thrownBy(() => box.apply())).toBe(error)
   })
 
   it('covers what came before it in the chain, not what comes after', () => {
@@ -353,7 +382,12 @@ describe('what the callbacks see and throw', () => {
     box.compose(look).apply('')
     box.tryCatch().apply('')
     box.unbox(look)
-    expect(seen).toEqual(Array<undefined>(7).fill(undefined))
+    Fn.from((): string => {
+      throw new Error('boom')
+    })
+      .tryCatch(look as () => Result<string, Error>)
+      .apply()
+    expect(seen).toEqual(Array<undefined>(8).fill(undefined))
   })
 
   it.each([new RangeError('boom'), { code: 'plain' }])(

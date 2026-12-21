@@ -256,6 +256,35 @@ describe('the lifts together', () => {
     expect(await work).toBe('done')
   })
 
+  it('a failure after that abort still reaches mapRejection, its outcome discarded', async () => {
+    let refuse = (_: unknown): void => undefined
+    const work = new Promise<string>((_resolve, reject) => {
+      refuse = reject
+    })
+    const mapRejection = vi.fn((_: unknown) => 'recovered')
+    const handle = Call.from((_: string) => work)
+      .resultify(mapRejection)
+      .abortable()
+      .invoke('')
+    handle.abort()
+    expect(isAbortError(await reasonOf(handle))).toBe(true)
+    expect(mapRejection).not.toHaveBeenCalled()
+    refuse('late')
+    expect(await reasonOf(work)).toBe('late')
+    await vi.waitFor(() => expect(mapRejection.mock.calls).toEqual([['late']]))
+    expect(isAbortError(await reasonOf(handle))).toBe(true)
+  })
+
+  it('aborting a settled handle changes nothing', async () => {
+    const handle = Call.from((s: string) => s)
+      .resultify(fail)
+      .abortable()
+      .invoke('done')
+    expect(await handle).toBe('done')
+    handle.abort()
+    expect(await handle).toBe('done')
+  })
+
   it('a lift leaves the Box it was called on as it was', () => {
     const call = (s: string) => s
     const box = Call.from(call)
@@ -320,5 +349,8 @@ it('no member hands its Box to a callback as `this`', async () => {
   await box.abortable().invoke('')
   await box.resultify(fail).invoke('')
   box.unbox(look)
-  expect(seen).toEqual([undefined, undefined, undefined, undefined])
+  for (const call of failingCalls('down')) {
+    await Call.from(call).resultify(look).invoke('')
+  }
+  expect(seen).toEqual(Array<undefined>(6).fill(undefined))
 })

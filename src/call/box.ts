@@ -33,8 +33,11 @@ type InputOf<R extends AnyCall> = Parameters<R>[0]
  * the diagnostic as a readable string: `resultify` builds its own plain
  * promise, so lifting an already-abortable Call would leave its caller no
  * handle to abort — invoke the Call and lift its promise with
- * `promise/resultify` instead. Exported so its exact wording can be pinned
- * by type-level tests, like `NotAResult`/`NotAPromise`.
+ * `promise/resultify` instead. It judges the declared return type as a
+ * whole: a Call declared to return `string | AbortablePromise<string>`, or
+ * a plain `Promise` where it returns an `AbortablePromise`, passes, and
+ * the handle is lost. Exported so its exact wording can be pinned by
+ * type-level tests, like `NotAResult`/`NotAPromise`.
  */
 export type NotAbortable<R extends AnyCall> =
   ReturnType<R> extends AbortablePromise<unknown>
@@ -45,7 +48,8 @@ export type NotAbortable<R extends AnyCall> =
  * The Call Box: a transient chain builder over a `Call` (see CONTEXT.md's
  * Box entry). Enter through the static factory, lift with
  * {@link resultify} and {@link abortable} — in that order; the other is a
- * compile error (see {@link NotAbortable}) — and leave through a
+ * compile error for a Call whose declared return type is an
+ * `AbortablePromise` (see {@link NotAbortable}) — and leave through a
  * terminal: `unbox()`, `.call`, or `invoke(input)`, which terminates by
  * running the held Call and hands back what it returns: an
  * `AbortablePromise` once lifted with {@link abortable}, a plain promise
@@ -77,21 +81,26 @@ class CallBox<R extends AnyCall> {
   /**
    * Lifts the held Call into an `AbortableCall` — the counterpart of
    * `call/abortable`, so the caller of the lifted Call holds a handle it
-   * can abort. Aborting reaches the work itself only when the held Call
-   * returns an `AbortablePromise`. Otherwise, and so always after
-   * {@link resultify}, it rejects the handle with an `AbortError` and the
-   * work runs on, unobserved.
+   * can abort. Aborting acts only while the handle is pending; a settled
+   * handle keeps its outcome. It reaches the work itself only when the
+   * held Call returns an `AbortablePromise`. Otherwise, and so always
+   * after {@link resultify}, it rejects the handle with an `AbortError`,
+   * the work runs on, and its outcome is discarded — after
+   * {@link resultify}, `mapRejection` still runs if the work then fails,
+   * and what it returns is discarded.
    */
   abortable(): CallBox<AbortableCall<OutputOf<R>, InputOf<R>>> {
     return new CallBox(abortable(this.#call))
   }
 
   /**
-   * Lifts the held Call into an `AsyncCall` that never rejects, resolving
-   * with a `Result` instead — the counterpart of `call/resultify`.
-   * `mapRejection` decides what the lifted Call resolves with on failure:
-   * `promise/fail` to report a `Failure`, `promise/recoverWith` to
-   * substitute a default. Not applicable to an already-abortable Call
+   * Lifts the held Call into an `AsyncCall` that resolves with a `Result`
+   * — the counterpart of `call/resultify`. Every failure of the held Call,
+   * thrown or rejected, goes to `mapRejection`, which decides what the
+   * lifted Call resolves with: `promise/fail` to report a `Failure`,
+   * `promise/recoverWith` to substitute a default. The lifted Call rejects
+   * only with what `mapRejection` itself throws. Not applicable to an
+   * already-abortable Call
    * (see {@link NotAbortable}) — lift to a `Result` first, then wrap for
    * a handle.
    */

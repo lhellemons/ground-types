@@ -283,10 +283,10 @@ class FnBox<R extends AnyFn> {
    * synchronous twin. The default handler keeps a thrown `Error` as it
    * was, wrapping anything else in `ThrownError`; supply one to translate
    * or recover. Synchronous subjects only (see {@link NotAsync}). Unlike
-   * `result/tryCatch`, it takes no list of error classes — pass
-   * `result/catchOnly(...)` as the handler — and does not refuse a
-   * generator function: calling one only creates its generator, so what
-   * its body throws is not caught.
+   * that of `result/tryCatch`, its signature admits no list of error
+   * classes — pass `result/catchOnly(...)` as the handler — and does not
+   * refuse a generator function: calling one only creates its generator,
+   * so what its body throws is not caught.
    */
   tryCatch(
     this: NotAsync<R> extends string ? NotAsync<R> : FnBox<R>,
