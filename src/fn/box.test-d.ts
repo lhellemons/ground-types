@@ -1,7 +1,9 @@
 import { describe, expectTypeOf, it } from 'vitest'
 import { Fn } from './box.js'
 import type { NotAsync, UnaryInput } from './box.js'
+import * as free from './index.js'
 import type { Fn as FnIndex, Mapper } from './index.js'
+import { catchOnly, tryCatch } from '../result/index.js'
 import type { Result } from '../result/index.js'
 
 /**
@@ -201,6 +203,81 @@ describe('what must not compile', () => {
   it('unbox(undefined) is an argument, not a zero-arg call (ADR 0003)', () => {
     // @ts-expect-error — undefined is not a folding callback
     Fn.from(getName).unbox(undefined)
+  })
+})
+
+describe('parity with the free functions', () => {
+  const mayBeEmpty = (s: string): string | undefined => s || undefined
+
+  it('the ways in hold what their counterparts return', () => {
+    expectTypeOf(Fn.from(add).unbox()).toEqualTypeOf(add)
+    expectTypeOf(Fn.constant('x').unbox()).toEqualTypeOf(free.constant('x'))
+    expectTypeOf(Fn.identity<User>().unbox()).toEqualTypeOf<
+      typeof free.identity<User>
+    >()
+  })
+
+  it('compose holds what fn/compose builds with the subject first', () => {
+    expectTypeOf(
+      Fn.from(getName).compose(findUser, parseId).unbox(),
+    ).toEqualTypeOf(free.compose(getName, findUser, parseId))
+  })
+
+  it('pipe returns what fn/pipe returns for the subject applied', () => {
+    expectTypeOf(
+      Fn.from(findUser)
+        .pipe(getName, mayBeEmpty)
+        .apply('x' as Id),
+    ).toEqualTypeOf(free.pipe(findUser('x' as Id), getName, mayBeEmpty))
+  })
+
+  it('tryCatch holds what result/tryCatch returns, with and without a handler', () => {
+    const handler = (): HandledError => new HandledError()
+    expectTypeOf(Fn.from(parseCount).tryCatch().unbox()).toEqualTypeOf(
+      tryCatch(parseCount),
+    )
+    expectTypeOf(Fn.from(parseCount).tryCatch(handler).unbox()).toEqualTypeOf(
+      tryCatch(parseCount, handler),
+    )
+    expectTypeOf(
+      Fn.from(parseCount).tryCatch(catchOnly(HandledError)).unbox(),
+    ).toEqualTypeOf(tryCatch(parseCount, [HandledError]))
+  })
+
+  it('.fn is what unbox() hands back, and the fold receives it', () => {
+    expectTypeOf(Fn.from(add).fn).toEqualTypeOf(add)
+    Fn.from(add).unbox((f) => {
+      expectTypeOf(f).toEqualTypeOf(add)
+    })
+  })
+})
+
+describe('the documented limits of the gates', () => {
+  it('compose refuses a subject without exactly one required parameter', () => {
+    const nullary = () => 0
+    const optional = (n?: number) => n
+    // @ts-expect-error — takes nothing, so there is no input to produce
+    Fn.from(nullary).compose(parseCount)
+    // @ts-expect-error — an optional parameter is not exactly one
+    Fn.from(optional).compose(parseCount)
+  })
+
+  it('tryCatch takes no list of error classes, and no explicit undefined', () => {
+    // @ts-expect-error — pass catchOnly(HandledError)
+    Fn.from(parseCount).tryCatch([HandledError])
+    // @ts-expect-error — leave the handler out instead
+    Fn.from(parseCount).tryCatch(undefined)
+  })
+
+  it('tryCatch does not refuse a generator function, as the free one does', () => {
+    const numbers = function* (): Generator<number> {
+      yield 1
+    }
+    expectTypeOf(Fn.from(numbers).tryCatch().apply()).toEqualTypeOf<
+      Result<Generator<number>, Error>
+    >()
+    // @ts-expect-error — NotAGenerator refuses it here
+    tryCatch(numbers)
   })
 })
 
