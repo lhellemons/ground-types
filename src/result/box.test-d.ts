@@ -239,7 +239,7 @@ describe('box: the way in for a Result in hand (#51)', () => {
     >()
   })
 
-  it("exactness is promised for a Result only: a raw value is held as a Result of itself with a plain Error arm, which is from's result for an object and not for a primitive", () => {
+  it("exactness is promised for a Result only: a raw value is held as inference makes of it, which is from's result for an object and not for a primitive", () => {
     expectTypeOf(Result.box(rawUser).unbox()).toEqualTypeOf<
       ResultIndex<BoxUser, Error>
     >()
@@ -284,6 +284,18 @@ describe('box: the way in for a Result in hand (#51)', () => {
     expectTypeOf(Result.from(other).unbox()).toEqualTypeOf<
       Failure<never, Other>
     >()
+    // So does a plain object of an Error's shape, a Success at run time.
+    const shaped = { name: 'Error', message: 'invalid' }
+    void shaped
+    expectTypeOf(Result.box(shaped).unbox()).toEqualTypeOf<
+      Failure<typeof shaped, typeof shaped>
+    >()
+    expectTypeOf(Result.from(shaped).unbox()).toEqualTypeOf<
+      Failure<never, typeof shaped>
+    >()
+    // any stays any, through both
+    expectTypeOf(Result.box(JSON.parse('0')).unbox()).toBeAny()
+    expectTypeOf(Result.from(JSON.parse('0')).unbox()).toBeAny()
     expectTypeOf(Result.from(primitiveUnion).unbox()).toEqualTypeOf<
       ResultIndex<string | number, never>
     >()
@@ -418,6 +430,9 @@ describe('fan-in: collect and attempt are static ways in, at parity with /result
     const whole = collect(load())
     void whole
     expectTypeOf(Result.collect(load()).unbox()).toEqualTypeOf<typeof whole>()
+    expectTypeOf(Result.collect(load()).unbox()).toEqualTypeOf<
+      Success<{ readonly id: number }, never>
+    >()
     // A void part hides one too.
     const voidPart = collect({ part: voidInput })
     void voidPart
@@ -461,10 +476,16 @@ describe('fan-in: collect and attempt are static ways in, at parity with /result
       Result.collect(load(), (p) => ({ got: Object.keys(p) })).unbox(),
     ).toEqualTypeOf<Success<{ got: string[] }, never>>()
     // A build that returns its argument is typed a Success all the same.
+    const freeSame = collect(load(), (p) => {
+      expectTypeOf(p).toEqualTypeOf<{ readonly id: number }>()
+      return p
+    })
+    void freeSame
     const same = Result.collect(load(), (p) => {
       expectTypeOf(p).toEqualTypeOf<{ readonly id: number }>()
       return p
     })
+    expectTypeOf(same.unbox()).toEqualTypeOf<typeof freeSame>()
     expectTypeOf(same.unbox()).toEqualTypeOf<
       Success<{ readonly id: number }, never>
     >()

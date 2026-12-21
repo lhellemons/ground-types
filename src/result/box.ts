@@ -99,20 +99,22 @@ class ResultBox<R> {
    * Boxes a `Result` already in hand — a factory's output, a combinator
    * chain's result — with both arms exact and no type arguments needed.
    * The way in {@link from} cannot be for a whole object-valued `Result`.
-   * Exactness is promised for a `Result` only. A raw value may compile,
-   * and without type arguments is then held as a `Result` of itself with
-   * an `Error` arm:
+   * Exactness is promised for a `Result` only. A raw value may compile, and
+   * is then held as whatever inference makes of it. For example,
    * `Result.box(5)` holds `Result<5, Error>` where `Result.from(5)` holds
-   * `Result<number, never>`. A non-`Error` object such as `{ id: string }`
-   * and a `void` value are held as `from` holds them. A concrete `Error`
-   * subclass is held as a `Failure` of itself: `Result.box(other)` holds
-   * `Failure<Other, Other>` where `from` holds `Failure<never, Other>`. An
-   * `unknown` value and some unions (`string | number`) do not compile,
-   * while others (`boolean`) do. Explicit type arguments supply the arms
-   * instead: `Result.box<{ id: number }, never>(value)` holds no error arm,
-   * even if the `{ id: number }` it is given is an `Error`. Use `from` for
-   * a raw value. A `Success` narrowed out of a `Result` whose value type
-   * has a nullish member is held with that whole value type
+   * `Result<number, never>`, while `{ id: string }` and `void` are held as
+   * `from` holds them, with an `Error` arm. A value whose type fits `Error`
+   * is held as a `Failure` of itself, be it an `Error` subclass
+   * (`Result.box(other)` holds `Failure<Other, Other>` where `from` holds
+   * `Failure<never, Other>`) or a plain object of that shape
+   * (`{ name: 'Error', message: 'invalid' }`), which is a `Success` at run
+   * time. An `any` stays `any`. An `unknown` value and some unions
+   * (`string | number`) do not compile, while others (`boolean`) do. Explicit
+   * type arguments supply the arms instead:
+   * `Result.box<{ id: number }, never>(value)` holds no error arm, even if
+   * the `{ id: number }` it is given is an `Error`. Use `from` for a raw
+   * value. A `Success` narrowed out of a `Result` whose value type has a
+   * nullish member is held with that whole value type
    * (docs/adr/0005-box-classes.md). `Result` has the only `box`.
    */
   static box<T, E extends Error>(
@@ -131,8 +133,8 @@ class ResultBox<R> {
    * (docs/adr/0005-box-classes.md). A value whose type may be an `Error`
    * is refused with {@link NotPossiblyAnErrorBox}'s message naming
    * {@link from}. The guard judges the type, an explicit type argument
-   * included, so an `Error` behind `any`, `void` or an object type only an
-   * `Error` subclass fits is not refused:
+   * included, so an `Error` behind `any`, `void` or an object type that a
+   * plain `Error` does not fit but an `Error` subclass can is not refused:
    * `Result.success<{ id: number }>(new Other())` compiles.
    */
   static success<T extends NotPossiblyAnErrorBox<T>, E extends Error = never>(
@@ -185,11 +187,12 @@ class ResultBox<R> {
    * one outside the error arm.
    *
    * A whole parts object typed `{ id: number }` can itself be an `Error`,
-   * which the held type does not say. Its members are read first, as for
-   * any parts object: one that is an `Error`, such as its own `cause`, is
-   * the `Failure` the Box holds, and `build` does not run. With no such
-   * member the Box holds the object itself, a `Failure`, or, with `build`,
-   * what `build` returns for it.
+   * which the held type does not say. Its own string-keyed properties,
+   * enumerable or not, are read first, as for any parts object: the first
+   * that is an `Error`, such as its `cause`, is the `Failure` the Box
+   * holds, and `build` does not run. With no such property the Box holds
+   * the object itself, a `Failure`, or, with `build`, what `build` returns
+   * for it.
    *
    * Declare the failures you intend in the error arm, and keep value types
    * clear of types an `Error` subclass fits. A `Result` annotation alone

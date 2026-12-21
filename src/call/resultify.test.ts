@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { isAbortError } from '../abort/index.js'
 import { AbortablePromise, fail, recoverWith } from '../promise/index.js'
 import { resultify as promiseResultify } from '../promise/index.js'
@@ -7,7 +7,7 @@ import type { Result } from '../result/index.js'
 import { RejectionError } from '../promise/index.js'
 import { abortable } from './abortable.js'
 import { resultify } from './resultify.js'
-import type { AbortableCall, AsyncCall } from './types.js'
+import type { AbortableCall, AsyncCall, Call } from './types.js'
 
 describe('resultify', () => {
   it('resolves with a Result, whether the Call resolves or rejects', async () => {
@@ -56,18 +56,57 @@ describe('resultify', () => {
     ).resolves.toEqual(success('recovered'))
   })
 
-  it('rejects with what mapRejection throws', async () => {
-    const thrown = { code: 'plain' }
-    const mapRejection = () => {
-      throw thrown
+  it('passes a value through as it is, an Error included', async () => {
+    const error = new RangeError('returned')
+    const mapRejection = vi.fn(fail)
+    for (const call of [() => error, () => Promise.resolve(error)]) {
+      const lifted = await resultify(mapRejection, call)()
+      expect(lifted).toBe(error)
+      expect(isFailure(lifted)).toBe(true)
     }
-    const throwing = (_: string): string => {
-      throw new Error('down')
-    }
-    const rejecting = (_: string) => Promise.reject<string>(new Error('down'))
-    for (const call of [throwing, rejecting]) {
-      await expect(resultify(mapRejection, call)('')).rejects.toBe(thrown)
-    }
+    expect(mapRejection).not.toHaveBeenCalled()
+  })
+
+  describe.each([
+    {
+      path: 'throws',
+      failing: (reason: Error): Call<string> => {
+        return () => {
+          throw reason
+        }
+      },
+    },
+    {
+      path: 'rejects',
+      failing: (reason: Error): Call<string> => {
+        return () => Promise.reject(reason)
+      },
+    },
+  ])('for a Call that $path', ({ failing }) => {
+    it('rejects with what mapRejection throws, having called it once with the reason', async () => {
+      const reason = new Error('down')
+      const thrown = { code: 'plain' }
+      const mapRejection = vi.fn((_: unknown) => {
+        throw thrown
+      })
+      await expect(resultify(mapRejection, failing(reason))()).rejects.toBe(
+        thrown,
+      )
+      expect(mapRejection.mock.calls).toEqual([[reason]])
+      expect(mapRejection.mock.calls[0]?.[0]).toBe(reason)
+    })
+
+    it('rejects when mapRejection returns a thenable that rejects', async () => {
+      class DeferredError extends Error {
+        then(_: unknown, reject: (reason: unknown) => void) {
+          reject('late')
+        }
+      }
+      const mapRejection = vi.fn(() => failure(new DeferredError()))
+      const lifted = resultify(mapRejection, failing(new Error('down')))
+      await expect(lifted()).rejects.toBe('late')
+      expect(mapRejection).toHaveBeenCalledTimes(1)
+    })
   })
 
   it('works in curried mode', async () => {

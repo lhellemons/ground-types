@@ -435,7 +435,7 @@ describe('collect', () => {
       expect(isFailure(collect(parts(other)))).toBe(true)
     })
 
-    it('has its members read first: an Error-valued cause is the Failure returned, and build never runs', () => {
+    it('has its own properties read first: an Error-valued cause is the Failure returned, and build never runs', () => {
       const cause = new RangeError('cause')
       const other = new Other('whole', { cause })
       const build = vi.fn(() => 'built')
@@ -444,7 +444,14 @@ describe('collect', () => {
       expect(build).not.toHaveBeenCalled()
     })
 
-    it('reaches build when no member fails, and build decides the result', () => {
+    it('has only its own string-keyed properties scanned: an Error at a symbol key does not stop build', () => {
+      const other = Object.assign(new Other('whole'), {
+        [Symbol('hidden')]: new RangeError('hidden'),
+      })
+      expect(collect(parts(other), () => 'built')).toBe('built')
+    })
+
+    it('reaches build when no property fails, and build decides the result', () => {
       const other = new Other('whole')
       const built = collect(parts(other), (p) => ({ got: Object.keys(p) }))
       expect(built).toEqual({ got: ['id'] })

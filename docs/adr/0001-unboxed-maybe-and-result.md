@@ -254,20 +254,21 @@ array or a DTO with a member no plain `Error` has, a primitive
 and `undefined`, which is where the consumer cost sat (every
 sampled `success` site wraps a domain object; the conservative default
 would have kept all of them annotated). Its costs are on record. **Known
-sharp edge:** an object type that only an `Error` _subclass_ fits
-structurally cannot be told from a safe object and passes: a plain
-interface (`{ code: string }` holding an `Other`), a DTO with required
-members, a class instance without private members (a `Game { id; round
-}` holding a `Sneaky extends Error { id; round }`). `success` still
-trusts its caller there. `any` passes too, as it passes every
-constraint. **Update, 2026-11-15:** `void` passes as well and can hide an
-`Error`, since a `() => Error` is assignable to a `() => void`:
-`(f: () => void): Result<void, Invalid> => success(f())` compiles, and so
-does the raw return `(f: () => void): Result<void, Invalid> => f()`, because
-`void` has an arm of its own. With an explicit type argument the guard
-judges the argument, not the value: `success<{ code: string }>(other)`
-compiles where `success(other)` is rejected. The guard's design is
-unchanged. **Breaking:** the guard judges the value's type at every
+sharp edge:** an object type that a plain `Error` does not fit but an
+`Error` _subclass_ can, structurally, cannot be told from a safe object
+and passes: a plain interface (`{ code: string }` holding an `Other`), a
+DTO with required members, a class instance without private members (a
+`Game { id; round }` holding a `Sneaky extends Error { id; round }`).
+`success` still trusts its caller there. `any` passes too, as it passes
+every constraint. **Update, 2026-11-15:** `void` passes as well and can
+hide an `Error`, since a `() => Error` is assignable to a `() => void`:
+`(f: () => void): Result<void, Invalid> => success(f())` compiles, and
+so does the raw return `(f: () => void): Result<void, Invalid> => f()`,
+because `void` has an arm of its own. With an explicit type argument the
+guard judges the argument, not the value:
+`success<{ code: string }>(other)` compiles where `success(other)` is
+rejected. The guard's design is unchanged. **Breaking:** the guard
+judges the value's type at every
 call, not only at a site typed to a narrower error class, so `success`
 of any value whose type it judges may hold an `Error` (`unknown`,
 `object`, `{}`, an all-optional object, an `Error` union, a `Result`, a
@@ -409,7 +410,8 @@ Other> => failure(new Invalid())`, `(x: number | Invalid):
 Result<number, Invalid> => result(x)`, and `if (isFailure(r)) return
 failure(r)` into a `Result` with a different `T`. Both guarantees hold
 for the three constructors, except through `success()` of a value whose
-object type only an `Error` subclass fits (the sharp edge above),
+object type a plain `Error` does not fit but an `Error` subclass can (the
+sharp edge above),
 checked rather than assumed. (The combinators are out of this
 amendment's scope: `orElse(caught, r)`, `map(() => caught, r)` and
 `fromMaybe(new Invalid(), caught)` with `caught: unknown` type-check

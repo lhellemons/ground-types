@@ -58,12 +58,13 @@ annotating a field, parameter, or return type with it produces plain
 through. The private constructor is load-bearing: it is what closes the
 `InstanceType` route.
 
-The one deliberate hatch is `ReturnType<typeof Maybe.from<T>>`, which does
-spell the instance type. It is left open by design — it is loud, greppable,
-and names its own workaround-ness — and declaration emit closes the silent
-version of the leak: a consumer's own `.d.ts` that would need to name a Box
-type fails to emit rather than shipping one. (The error code depends on the
-compiler: TypeScript 5.9.3 reports TS7056.)
+The one deliberate hatch is `ReturnType<typeof Maybe.from<T>>`, which
+does spell the instance type. It is left open by design — it is loud,
+greppable, and names its own workaround-ness — and declaration emit
+closes the silent version of the leak: a consumer's own `.d.ts` that
+would need to name an inferred Box type fails to emit rather than
+shipping one. (The error code depends on the compiler: TypeScript 5.9.3
+reports TS7056. An export annotated with the hatch emits.)
 
 Each Box subpath exports **one name with both meanings**, beside that
 subpath's worded guards (see "What the Box subpaths export"): the class in
@@ -234,12 +235,13 @@ a `ReferenceError` that fires or not depending on which subpath the
 _consumer_ imports first — with nothing in CI to catch it. Convention over
 gamble.
 
-Crossing therefore costs a second statement — unbox, re-enter through the
-other class's factory — and that is the one place the Box is not at parity
-with `pipe()`, where the crossing is just the next step. (Returning
-another module's Box from a helper would not compile anyway: the value
-side works, but declaration emit fails. Taking one as a parameter is
-free — and still forbidden by the transience rule.)
+Crossing therefore costs a second statement — unbox, re-enter through
+the other class's factory — and that is the one place the Box is not at
+parity with `pipe()`, where the crossing is just the next step.
+(Returning another module's Box from a helper would not compile anyway:
+the value side works, but declaration emit fails on the inferred return
+type. Taking one as a parameter is free — and still forbidden by the
+transience rule.)
 
 **Update, 2026-11-18:** the bridge `maybe/fromResult` no longer inlines
 its `Error` check; since #91 it calls the shared module-private
@@ -374,7 +376,7 @@ absent from the exports map.
 - The library gains a second, optional style at near-full parity, and
   ADR-0001's guarantees still hold for everything stored or passed —
   enforced by the checker (no spellable instance type, an error at
-  declaration emit) rather than by documentation.
+  declaration emit of an inferred one) rather than by documentation.
 - The root export means `import { Maybe, maybe }` works, and capitalised
   names mean the Box class in value position and the unboxed type in type
   position, everywhere.
@@ -502,16 +504,20 @@ changes here.
 older promise, that a raw value "degrades to exactly `from`'s
 behaviour", is dropped: since #88 it held only for some values. A raw
 value is not refused as such (the markers are optional); one that
-compiles without type arguments is held as a `Result` of itself with an
-`Error` arm (a bare concrete `Error` keeps its own subclass in the
-Failure arm): `Result.box(rawUser)` and `Result.from(rawUser)` both hold
+compiles without type arguments is held as whatever inference makes of
+it, often a `Result` of itself with an `Error` arm. For example,
+`Result.box(rawUser)` and `Result.from(rawUser)` both hold
 `Result<BoxUser, Error>`, and both hold `Result<void, Error>` for a
 `void` value, but `Result.box(5)` holds `Result<5, Error>` where
 `Result.from(5)` holds `Result<number, never>`, and `Result.box(null)`
-holds `Result<null, Error>`. An `unknown` value and a union of
-primitives such as `string | number` do not compile through `box`
-(TS2769), where `Result.from` takes both. Explicit type arguments supply
-the arms instead of the inferred ones: with `load(): { id: number }`,
+holds `Result<null, Error>`. A value whose type fits `Error` is held as
+a `Failure` of itself: a concrete `Error`, with its own subclass in the
+error arm, and also a plain `{ name: 'Error', message: 'invalid' }`,
+which `isSuccess` calls a Success at run time. An `any` stays `any`. An
+`unknown` value and a union of primitives such as `string | number` do
+not compile through `box` (TS2769), where `Result.from` takes both.
+Explicit type arguments supply the arms instead of the inferred ones:
+with `load(): { id: number }`,
 `Result.box<{ id: number }, never>(load())` holds
 `Success<{ id: number }, never>`, though `load` may return an `Error`
 subclass that has an `id`. Each of these is pinned. The docblock steers
@@ -541,17 +547,18 @@ with an `Error` member), with the message `This value may be an Error —
 box it with Result.from(), not Result.success()`. It is defined over
 `NotPossiblyAnError`, so the two judge an instantiated value type alike,
 and it inherits that guard's known limits (ADR 0001's 2026-11-14
-amendment): an object type only an `Error` subclass fits passes (a
-`load(): { id: string }` that returns an `ErrorWithId`), as do `void`
-(from a `() => void`), `any`, and an explicit type argument, which is
-judged instead of the value. The two guards are distinct constraints,
-so a generic wrapper constrained by `NotPossiblyAnError` cannot forward
-its `T` to `Result.success` unchanged. It is exported from `/result/box`
-as a worded guard, its message pinned on the alias and its wiring pinned
-on `Result.success`'s signature. `success` and `failure` restate
-`NoInfer` on their phantoms, as the free functions do. Reusing
-`NotPossiblyAnError` as is, whose message names `result()`, and keeping
-`success` unguarded were the alternatives declined.
+amendment): an object type that a plain `Error` does not fit but an
+`Error` subclass can passes (a `load(): { id: string }` that returns an
+`ErrorWithId`), as do `void` (from a `() => void`), `any`, and an
+explicit type argument, which is judged instead of the value. The two
+guards are distinct constraints, so a generic wrapper constrained by
+`NotPossiblyAnError` cannot forward its `T` to `Result.success`
+unchanged. It is exported from `/result/box` as a worded guard, its
+message pinned on the alias and its wiring pinned on `Result.success`'s
+signature. `success` and `failure` restate `NoInfer` on their phantoms,
+as the free functions do. Reusing `NotPossiblyAnError` as is, whose
+message names `result()`, and keeping `success` unguarded were the
+alternatives declined.
 
 **A narrowed `Success` widening back through `Result.box` is a known
 wart** (from #93). With `r: Result<number | undefined, Invalid>`, after
@@ -616,13 +623,15 @@ three more: an `attempt` body that returns it without calling `take`
 of that type with no `build` (`Result.collect({ part: load() })` and
 `Result.collect(load())` hold a `Success` with no error arm); the free
 functions return a `Failure` in each: the `Other`, or for the parts
-object the first `Error` among its own members (`cause`, say), if any.
-With a `build`, the type of `Result.collect(load(), build)` has no error
-arm for the `Other` either, and the value decides what happens.
-`collect` scans the members first, as for any parts object: an `Other`
-with an `Error`-valued own field, such as `cause`, returns that field's
-`Failure`, and `build` never runs. With no failing member, `build`
-receives the `Other` as its parts and decides the result:
+object the first `Error` among its own string-keyed properties,
+enumerable or not (`cause`, say), if any. With a `build`, the type of
+`Result.collect(load(), build)` has no error arm for the `Other` either,
+and the value decides what happens. `collect` first scans the object's
+own string-keyed properties, enumerable or not, as for any parts object:
+the first that holds an `Error`, such as `cause`, is the `Failure`
+returned, and `build` never runs. An `Error` at a symbol key or on the
+prototype is not scanned. With no failing property, `build` receives the
+`Other` as its parts and decides the result:
 `(p) => ({ got: Object.keys(p) })` returns a `Success`, typed
 `Success<{ got: string[] }, never>`, while `(p) => p` returns the
 `Other`, a `Failure`, typed `Success<{ readonly id: number }, never>`.

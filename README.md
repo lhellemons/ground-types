@@ -409,10 +409,10 @@ const label = await resultify(fail, fetchWidgetCode())
   .then(orElse('no widget'))
 ```
 
-`resultify` turns a promise that may reject into one that always resolves
-with a `Result`; `map` and `orElse` are the same functions you would use
-on a synchronous `Result`. The same holds for `andThen`, `fallback`, and
-the `Maybe` combinators.
+`resultify` turns a promise that may reject into a promise of a `Result`,
+handing every rejection to the mapper you give it, here `fail`; `map` and
+`orElse` are the same functions you would use on a synchronous `Result`.
+The same holds for `andThen`, `fallback`, and the `Maybe` combinators.
 
 Going the other way, `State` bridges back:
 

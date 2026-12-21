@@ -94,15 +94,16 @@ class CallBox<R extends AnyCall> {
   }
 
   /**
-   * Lifts the held Call into an `AsyncCall` that resolves with a `Result`
-   * — the counterpart of `call/resultify`. Every failure of the held Call,
-   * thrown or rejected, goes to `mapRejection`, which decides what the
-   * lifted Call resolves with: `promise/fail` to report a `Failure`,
-   * `promise/recoverWith` to substitute a default. The lifted Call rejects
-   * only with what `mapRejection` itself throws. Not applicable to an
-   * already-abortable Call
-   * (see {@link NotAbortable}) — lift to a `Result` first, then wrap for
-   * a handle.
+   * Lifts the held Call into an `AsyncCall` of a `Result` — the
+   * counterpart of `call/resultify`. A value the held Call returns or
+   * resolves with passes through as it is: a `Success`, unless it is an
+   * `Error`. Every failure, thrown or rejected, goes to `mapRejection`,
+   * which decides what the lifted Call resolves with: `promise/fail` to
+   * report a `Failure`, `promise/recoverWith` to substitute a default. The
+   * lifted Call rejects when `mapRejection` throws or returns a thenable
+   * that rejects. Not applicable to an already-abortable Call (see
+   * {@link NotAbortable}) — lift to a `Result` first, then wrap for a
+   * handle.
    */
   resultify<E extends Error = Error>(
     mapRejection: Mapper<unknown, Result<OutputOf<R>, E>> & NotAbortable<R>,

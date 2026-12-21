@@ -98,12 +98,10 @@ class MaybeBox<R> {
 
   /**
    * Boxes a `Result`, discarding the error — the counterpart of
-   * `maybe/fromResult`, with the same `Error` check: the module-private
-   * `internal/is-error` guard, which imports neither `/maybe` nor
-   * `/result`. It asks for `Error.prototype` on the prototype chain, so a
-   * plain object with an `Error`'s shape (`{ name, message }`), which fits
-   * the error arm's type, is held as a `Just`
-   * (docs/adr/0005-box-classes.md).
+   * `maybe/fromResult`, with the same `Error` check. It asks for
+   * `Error.prototype` on the prototype chain, so a plain object with an
+   * `Error`'s shape (`{ name, message }`), which fits the error arm's
+   * type, is held as a `Just` (docs/adr/0005-box-classes.md).
    */
   static fromResult<T, E extends Error = Error>(
     value: Result<T, E>,

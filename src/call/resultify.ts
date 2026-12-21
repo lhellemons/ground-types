@@ -5,12 +5,13 @@ import type { AsyncCall, Call } from './types.js'
 import { resultify as resultifyPromise } from '../promise/index.js'
 
 /**
- * Lifts a {@link Call} that can fail into one that resolves with a
- * {@link Result} instead. A resolution becomes a `Success` carrying the
- * value; every failure of the Call is passed to `mapRejection`, which decides
- * what Result to resolve with — `promise/fail` to report it as a `Failure`, or
- * `promise/recoverWith` to substitute a default. The lifted Call rejects only
- * with what `mapRejection` itself throws.
+ * Lifts a {@link Call} that can fail into one that produces a {@link Result}.
+ * A value the Call returns or resolves with passes through as it is: a
+ * `Success`, unless it is an `Error`. Every failure of the Call is passed to
+ * `mapRejection`, which decides what Result to resolve with — `promise/fail`
+ * to report it as a `Failure`, or `promise/recoverWith` to substitute a
+ * default. The lifted Call rejects when `mapRejection` throws or returns a
+ * thenable that rejects.
  *
  * A Call may settle synchronously, so it may also fail synchronously. A
  * synchronous throw is routed to `mapRejection` exactly as a rejection is.

@@ -56,7 +56,8 @@ _Avoid_: Either, Left, Right, Ok, Err, error tuple.
 ### Success
 
 The value-carrying case of a Result. A Success is never an Error — that
-exclusion is enforced in the type, which is what makes the unboxed
+exclusion is enforced in the type, within the known limits recorded in
+docs/adr/0001-unboxed-maybe-and-result.md, which is what makes the unboxed
 encoding safe.
 
 ### Failure
