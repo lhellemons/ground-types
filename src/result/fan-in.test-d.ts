@@ -11,6 +11,7 @@ import {
 import type {
   AttemptGuard,
   CollectGuard,
+  Failure,
   NotAGenerator,
   NotAPromise,
   Parts,
@@ -794,9 +795,25 @@ describe('collect with a build step', () => {
     expectTypeOf(
       collect({ id: id('a') }, ({ id }) => Object.fromEntries([['a', id]])),
     ).toEqualTypeOf<Result<{ [k: string]: Id }, InvalidId | Error>>()
+    expectTypeOf(
+      collect({ n: count(1) }, (): { [key: symbol]: unknown } => ({})),
+    ).toEqualTypeOf<Result<{ [key: symbol]: unknown }, InvalidCount | Error>>()
+    // A class gets the same structural tests as any object type.
+    class Message {
+      message = 'x'
+    }
+    class Optional {
+      note?: string
+    }
+    expectTypeOf(collect({ n: count(1) }, () => new Message())).toEqualTypeOf<
+      Result<Message, InvalidCount | Error>
+    >()
+    expectTypeOf(collect({ n: count(1) }, () => new Optional())).toEqualTypeOf<
+      Result<Optional, InvalidCount | Error>
+    >()
   })
 
-  it('a build that cannot return an Error its type does not name adds nothing', () => {
+  it('a build whose return type neither the empty object nor a plain Error fits adds nothing', () => {
     expectTypeOf(
       collect({ id: id('a'), n: count(1) }, ({ id, n }) => new Door(n, id)),
     ).toEqualTypeOf<Result<Door, InvalidId | InvalidCount>>()
@@ -826,6 +843,13 @@ describe('collect with a build step', () => {
     expectTypeOf(
       collect({ n: count(1) }, (): Result<object, InvalidName> => ({})),
     ).toEqualTypeOf<Result<object, InvalidCount | InvalidName>>()
+    // A wide plain arm next to a marked Failure keeps its Error.
+    expectTypeOf(
+      collect(
+        { n: count(1) },
+        (): object | Failure<never, InvalidName> => ({}),
+      ),
+    ).toEqualTypeOf<Result<object, InvalidCount | InvalidName | Error>>()
     // A raw union with a wide plain arm keeps its Error.
     expectTypeOf(
       collect(
@@ -835,6 +859,17 @@ describe('collect with a build step', () => {
     ).toEqualTypeOf<
       Result<Record<string, Id>, InvalidCount | InvalidName | Error>
     >()
+  })
+
+  it('a Result return type drops the Error of a wide value arm, keeps an Error it declares, and is not checked', () => {
+    expectTypeOf(
+      collect({ n: count(1) }, (): Result<object, Error> => ({})),
+    ).toEqualTypeOf<Result<object, InvalidCount | Error>>()
+    // The annotation is the build's promise: with a successful part this
+    // returns the RangeError, typed as a Success of object.
+    expectTypeOf(
+      collect({ n: count(1) }, (): Result<object, never> => new RangeError()),
+    ).toEqualTypeOf<Result<object, InvalidCount>>()
   })
 
   it('a build typed void, or as an object type only an Error subclass fits, adds nothing, and can hide one (known limit)', () => {

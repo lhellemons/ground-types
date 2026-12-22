@@ -612,8 +612,8 @@ such an object type can hide a `Failure` outside the declared error arm:
 with `count: Result<number, Invalid>` and an `Error` subclass `Other`
 with an `id: number`,
 `Result.collect({ count }, (): { id: number } => new Other())` holds
-`Result<{ id: number }, Invalid>`, while the `Other` comes back at run
-time. (**Update, 2026-12-22:** a `build` typed `object` did the same
+`Result<{ id: number }, Invalid>`, while at run time, when `count`
+succeeds, the `Other` comes back. (**Update, 2026-12-22:** a `build` typed `object` did the same
 until #229. It now adds `Error` to the error arm, as a part typed
 `object` does: `Result.collect({ count }, (): object => new RangeError())`
 holds `Result<object, Invalid | Error>`. See ADR 0001's amendment of that

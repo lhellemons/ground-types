@@ -1308,9 +1308,13 @@ function firstFailure(parts: object): Error | undefined {
  * of what it returns may hold one, as for a plain part: a `build` typed to
  * return `unknown`, `object`, `{}`, a dictionary such as
  * `Record<string, Id>`, an all-optional object or `{ message: string }`
- * adds `Error`. A `build` that vouches for its value leaves `Error` out by
- * typing its return as a `Result`:
- * `(p): Result<Record<string, Id>, never> => …`. A return typed
+ * adds `Error`. Typing the `build`'s return as a `Result` drops the `Error`
+ * a wide value arm would add, and keeps any `Error` the `Result` declares:
+ * `(p): Result<Record<string, Id>, never> => …` adds nothing, and
+ * `(): Result<object, Error> => …` adds `Error`. That annotation is the
+ * `build`'s own promise, not checked: `(): Result<object, never> =>
+ * new RangeError()` compiles, and with successful parts returns the
+ * `RangeError`, typed as a Success. A return typed
  * `void`, or as an object type a plain `Error` does not fit but an `Error`
  * subclass can (`{ id: number }`), adds nothing, though it can hide one, as
  * {@link NotPossiblyAnError} records. `build` must return a plain value or

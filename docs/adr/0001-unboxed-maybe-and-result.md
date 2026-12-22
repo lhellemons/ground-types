@@ -1100,8 +1100,10 @@ when destructured, and swapped constructor arguments compile. The owner
 did not rule on it: the implementer of #115 chose, under the ticket, the
 second of its three remedies: **`collect(parts, build)`**, whose
 `build` is typed from the parts. `build` returns a plain value or a Result,
-and the result is `Result<ValueOf<R>, Failed<P> | ErrorOf<R>>`, so one form
-serves where `map` and `andThen` would; the arity decides which form of
+and the result is `Result<ValueOf<R>, Failed<P> | ErrorOf<R>>`
+(**Update, 2026-12-22:** `Failed<P> | PartError<R>` since #229, which
+adds `Error` for a `build` whose return type may hold one; see the
+amendment of that date), so one form serves where `map` and `andThen` would; the arity decides which form of
 `collect` applies, as for the curryable combinators (ADR 0003). For example,
 with `Id` and `Count` parts a swapped constructor argument inside `build`
 does not compile.
@@ -1705,7 +1707,8 @@ required (`ValidSplit` in the type probes).
 so a `build` typed to return a type an `Error` fits but that names none
 added nothing. With `part: Result<number, Invalid>`,
 `collect({ part }, (): object => new RangeError())` was typed
-`Result<object, Invalid>`, while at run time it returned the `RangeError`,
+`Result<object, Invalid>`, while at run time, when `part` succeeded, it
+returned the `RangeError`,
 so a caller reading `error.tag` as `'invalid'` got a value the type did not
 list. `NotOnlyAnError` lets `object` through, and no cast or `any` was
 needed. The Result Box's `Result.collect` restates the signature, so it had
@@ -1726,15 +1729,28 @@ and the two stay at parity. Measured on TypeScript 5.4, 5.9 and 7.0, with
   or `{ message: string }` adds `Error`:
   `Result<Record<string, Id>, Invalid | Error>`. So does a raw union of
   such a type with an `Error` (`Record<string, Id> | Taken`).
-- A class instance, a DTO with a required member an `Error` lacks, a
-  primitive, an array, a `Map` and `undefined` add nothing, and neither
+- A class instance gets the same structural tests as any object type:
+  `class Message { message = 'x' }` and `class Optional { note?: string }`
+  add `Error`, and so does a symbol-indexed type
+  (`{ [key: symbol]: unknown }`) and a wide plain arm next to a marked
+  `Failure` (`object | Failure<never, Taken>`).
+- A class instance or DTO whose type a plain `Error` does not fit, such as
+  `Door`, whose required members a plain `Error` lacks, a primitive, an
+  array, a `Map` and `undefined` add nothing, and neither
   does a `build` typed as a `Result` (`Result<Door, Taken>`), or inferred
   as `Door | Failure<never, Taken>`, nor one typed `never` or `any`.
-- A `build` vouches for a wide value by typing its return as a `Result`,
-  which keeps `Error` out: `(p): Result<Record<string, Id>, never> => …`
-  is `Result<Record<string, Id>, Invalid>`. Wrapping the value instead
-  does not help: `success` refuses a dictionary, and `result` gives it an
-  `Error` arm.
+- Typing a `build`'s return as a `Result` drops the `Error` that a wide
+  value arm would add, and keeps any `Error` the `Result` declares:
+  `(p): Result<Record<string, Id>, never> => …` is
+  `Result<Record<string, Id>, Invalid>`, and
+  `(): Result<object, Error> => …` keeps `Error`. The annotation is the
+  `build`'s promise and is not checked:
+  `(): Result<object, never> => new RangeError()` compiles, and with a
+  successful part returns the `RangeError`, typed as a Success of `object`.
+  Wrapping the value with an inferred call does not help: `success`
+  refuses a dictionary, and `result` infers an `Error` arm for it.
+  `result` with explicit type arguments keeps the narrow error type
+  (`result<Record<string, number>, never>({ a: 1 })`).
 - A `build` returning a bare type parameter defers the error type
   (`PartError<T>`) and resolves at the call site, as `ErrorOf<T>` did.
 - Not closed, as for `success`: a `build` typed `void`, or as an object type
