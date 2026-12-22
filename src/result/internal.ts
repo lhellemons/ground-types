@@ -5,6 +5,8 @@
    readers here — rather than exporting them from `/result` — is what lets
    the Box class restate member types without widening the public surface. */
 
+import type { NotPossiblyAnError } from './index.js'
+
 /* Inference handles. `Success`'s value sits behind a conditional type and
    `Failure`'s error behind an intersection, and TypeScript can infer through
    neither — which is why combinators that tried to pattern-match `Result<U, E>`
@@ -77,3 +79,34 @@ type IsOnlyAnError<R> = [R] extends [never]
 export type IsAny<T> = boolean extends (T extends never ? true : false)
   ? true
   : false
+
+/* The error type of a `collect` part, or of what a `collect` `build`
+   returns: its `Failure` arms through `ErrorOf`, and `Error` when its plain
+   arms (those that are neither an `Error` nor a marked `Success`) may hold
+   an `Error`, as `NotPossiblyAnError` judges them. The alias is a
+   conditional type, not a union, so hovers and errors name the error
+   classes, not `PartError`. */
+export type PartError<M> =
+  IsAny<M> extends true
+    ? ErrorOf<M>
+    : [PlainArms<M>] extends [never]
+      ? ErrorOf<M>
+      : unknown extends NotPossiblyAnError<PlainArms<M>>
+        ? ErrorOf<M>
+        : ErrorOf<M> | Error
+
+/* The arms of `M` that are neither an `Error` nor a marked `Success`. */
+type PlainArms<M> =
+  Exclude<M, Error> extends infer S
+    ? S extends unknown
+      ? typeof _value extends DeclaredKeys<S>
+        ? never
+        : S
+      : never
+    : never
+
+/* The keys of `S`, without those of a symbol index signature, which
+   `keyof` reads as every symbol, the marker's included. */
+type DeclaredKeys<S> = symbol extends keyof S
+  ? keyof { [K in keyof S as symbol extends K ? never : K]: S[K] }
+  : keyof S

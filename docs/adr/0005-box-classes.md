@@ -607,11 +607,17 @@ so the Result Box keeps parity knowingly. Each comes from a type that an
 such as `{ id: number }`), the edge ADR 0001's 2026-11-14 amendment
 records for `success`; in each the type misplaces a `Failure`, which is
 still a `Failure` at run time except where a `build` makes something
-else of it (the last case below). A `build` typed to return such a type
-can hide a `Failure` outside the declared error arm: with
-`count: Result<number, Invalid>`,
-`Result.collect({ count }, (): object => new RangeError())` holds
-`Result<object, Invalid>`, while the RangeError comes back at run time.
+else of it (the last case below). A `build` typed to return `void` or
+such an object type can hide a `Failure` outside the declared error arm:
+with `count: Result<number, Invalid>` and an `Error` subclass `Other`
+with an `id: number`,
+`Result.collect({ count }, (): { id: number } => new Other())` holds
+`Result<{ id: number }, Invalid>`, while at run time, when `count`
+succeeds, the `Other` comes back. (**Update, 2026-12-22:** a `build` typed `object` did the same
+until #229. It now adds `Error` to the error arm, as a part typed
+`object` does: `Result.collect({ count }, (): object => new RangeError())`
+holds `Result<object, Invalid | Error>`. See ADR 0001's amendment of that
+date.)
 And a part handed to `take` whose type an `Error` fits does the same in
 `attempt`: with `getPart(): object` returning a RangeError,
 `Result.attempt((take: Take<Invalid>) => { take(getPart()); return 1 })`
@@ -637,8 +643,9 @@ prototype is not scanned. With no failing property, `build` receives the
 `Other`, a `Failure`, typed `Success<{ readonly id: number }, never>`.
 The kinds differ by place: `take` accepts an `object` or `void` part but
 refuses `{ id: number }`; a body may return `void` or `{ id: number }`
-but not `object`; and a `collect` member typed `object` adds `Error` to
-the inferred error arm (`Result.collect({ part: getPart() })` holds
+but not `object`; and a `collect` member or `build` return typed
+`object` adds `Error` to the inferred error arm
+(`Result.collect({ part: getPart() })` holds
 `Result<{ readonly part: object }, Error>`), where one typed `void` or
 `{ id: number }` adds nothing. A typed `Result` is no way out by itself,
 since `success(load())` fits `Result<{ id: number }, Invalid>` with the
@@ -646,8 +653,8 @@ since `success(load())` fits `Result<{ id: number }, Invalid>` with the
 intended failures there, to keep success types clear of types an `Error`
 subclass fits, and to hand `collect` an object of parts made for the
 call. Both docblocks say so in usage terms. Changing any of these is a
-change to `/result` and the Box together, and goes to #229 for
-`collect`'s `build`.
+change to `/result` and the Box together, as #229's change for a `build`
+typed `object` was.
 
 **`/best-effort` gets no Box** (from #65 and #117, ADR 0006). The Box
 classes stay four, with the hard stop at `Call`. A Best Effort is
@@ -682,7 +689,8 @@ statics delegate to `/result`, they inherit its existing contracts,
 `internal/is-error` with its realm boundary and its answer for a plain
 `Error`-shaped object included, and `collect` and `attempt` inherit the
 limits above at today's parity, the whole parts object handed to
-`collect` with a `build` included; the joint fix of the free `collect`
-and the Box for a wide `build` is #229's, not #225's. Neither part
+`collect` with a `build` included. The joint change of the free
+`collect` and the Box for a wide `build` landed with #229, before #225,
+which implements that signature as pinned. Neither part
 changes a pinned signature without an amendment. The Boxes stay out of
 the `exports` map and the root entry until the wiring (#227).

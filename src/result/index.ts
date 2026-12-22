@@ -13,6 +13,7 @@ import type {
   ErrorOf,
   IsAny,
   NotOnlyAnError,
+  PartError,
 } from './internal.js'
 
 /* Captured when the module loads: the function-inspection intrinsics that
@@ -1128,35 +1129,6 @@ type DeclaredErrors<P> = {
   ]-?: PartError<P[K]>
 }
 
-/* A part's error type: its `Failure` arms through `ErrorOf`, and `Error`
-   when its plain arms (those that are neither an `Error` nor a marked
-   `Success`) may hold an `Error`. The alias is a conditional type, not a
-   union, so hovers and errors name the error classes, not `PartError`. */
-type PartError<M> =
-  IsAny<M> extends true
-    ? ErrorOf<M>
-    : [PlainArms<M>] extends [never]
-      ? ErrorOf<M>
-      : unknown extends NotPossiblyAnError<PlainArms<M>>
-        ? ErrorOf<M>
-        : ErrorOf<M> | Error
-
-/* The arms of `M` that are neither an `Error` nor a marked `Success`. */
-type PlainArms<M> =
-  Exclude<M, Error> extends infer S
-    ? S extends unknown
-      ? typeof _value extends DeclaredKeys<S>
-        ? never
-        : S
-      : never
-    : never
-
-/* The keys of `S`, without those of a symbol index signature, which
-   `keyof` reads as every symbol, the marker's included. */
-type DeclaredKeys<S> = symbol extends keyof S
-  ? keyof { [K in keyof S as symbol extends K ? never : K]: S[K] }
-  : keyof S
-
 /* The types of the members of an object of parts or a list, each through
    `Judged` on its own, so that one member's type does not absorb another's:
    the elements of a tuple, or the declared members and then those of the
@@ -1331,8 +1303,22 @@ function firstFailure(parts: object): Error | undefined {
  * With a second argument, `build`, a Success runs `build` on the parts and
  * `collect` returns what it returns, a plain value or a Result. `build` is
  * typed from the parts: for example, a swapped `Id` and `Count` constructor
- * argument does not compile. `build` must return a plain value or a Result
- * at once: a `build` whose type returns a Promise or a generator, or only an
+ * argument does not compile. The error type is the parts' {@link Failed},
+ * the error types of the Failures `build` returns, and `Error` when the type
+ * of what it returns may hold one, as for a plain part: a `build` typed to
+ * return `unknown`, `object`, `{}`, a dictionary such as
+ * `Record<string, Id>`, an all-optional object or `{ message: string }`
+ * adds `Error`. Typing the `build`'s return as a `Result` drops the `Error`
+ * a wide value arm would add, and keeps any `Error` the `Result` declares:
+ * `(p): Result<Record<string, Id>, never> => …` adds nothing, and
+ * `(): Result<object, Error> => …` adds `Error`. That annotation is the
+ * `build`'s own promise, not checked: `(): Result<object, never> =>
+ * new RangeError()` compiles, and with successful parts returns the
+ * `RangeError`, typed as a Success. A return typed
+ * `void`, or as an object type a plain `Error` does not fit but an `Error`
+ * subclass can (`{ id: number }`), adds nothing, though it can hide one, as
+ * {@link NotPossiblyAnError} records. `build` must return a plain value or
+ * a Result at once: a `build` whose type returns a Promise or a generator, or only an
  * `Error`, is refused in the types, and a returned thenable or generator
  * object, whatever the type says, throws a `TypeError`, unless it is an
  * `Error`, which is a Failure. The Promise is left as it is, not awaited. For
@@ -1351,7 +1337,7 @@ export function collect<
 >(
   parts: P,
   build: (parts: Collected<P>) => R,
-): Result<ValueOf<R>, Failed<P> | ErrorOf<R>>
+): Result<ValueOf<R>, Failed<P> | PartError<R>>
 export function collect(
   parts: unknown,
   ...build: [] | [(parts: never) => unknown]

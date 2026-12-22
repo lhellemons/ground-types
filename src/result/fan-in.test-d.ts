@@ -11,6 +11,7 @@ import {
 import type {
   AttemptGuard,
   CollectGuard,
+  Failure,
   NotAGenerator,
   NotAPromise,
   Parts,
@@ -772,6 +773,125 @@ describe('collect with a build step', () => {
     >()
   })
 
+  it('a build whose return type may hold an Error adds Error, as a plain part does', () => {
+    // With a successful part, the RangeError comes back: Error is its arm.
+    const wide = collect({ n: count(1) }, (): object => new RangeError())
+    expectTypeOf(wide).toEqualTypeOf<Result<object, InvalidCount | Error>>()
+    if (isFailure(wide)) {
+      // @ts-expect-error - Error has no kind: the type no longer claims every Failure is an InvalidCount
+      void wide.kind
+    }
+    expectTypeOf(
+      collect({ n: count(1) }, (): unknown => new RangeError()),
+    ).toEqualTypeOf<Result<unknown, InvalidCount | Error>>()
+    // eslint-disable-next-line @typescript-eslint/no-empty-object-type -- the case under test
+    expectTypeOf(collect({ n: count(1) }, (): {} => 1)).toEqualTypeOf<
+      // eslint-disable-next-line @typescript-eslint/no-empty-object-type -- the case under test
+      Result<{}, InvalidCount | Error>
+    >()
+    expectTypeOf(
+      collect({ n: count(1) }, (): object | null => null),
+    ).toEqualTypeOf<Result<object | null, InvalidCount | Error>>()
+    expectTypeOf(
+      collect({ id: id('a') }, ({ id }) => Object.fromEntries([['a', id]])),
+    ).toEqualTypeOf<Result<{ [k: string]: Id }, InvalidId | Error>>()
+    expectTypeOf(
+      collect({ n: count(1) }, (): { [key: symbol]: unknown } => ({})),
+    ).toEqualTypeOf<Result<{ [key: symbol]: unknown }, InvalidCount | Error>>()
+    // A class gets the same structural tests as any object type.
+    class Message {
+      message = 'x'
+    }
+    class Optional {
+      note?: string
+    }
+    expectTypeOf(collect({ n: count(1) }, () => new Message())).toEqualTypeOf<
+      Result<Message, InvalidCount | Error>
+    >()
+    expectTypeOf(collect({ n: count(1) }, () => new Optional())).toEqualTypeOf<
+      Result<Optional, InvalidCount | Error>
+    >()
+  })
+
+  it('a build whose return type neither the empty object nor a plain Error fits adds nothing', () => {
+    expectTypeOf(
+      collect({ id: id('a'), n: count(1) }, ({ id, n }) => new Door(n, id)),
+    ).toEqualTypeOf<Result<Door, InvalidId | InvalidCount>>()
+    expectTypeOf(collect({ n: count(1) }, ({ n }) => [n])).toEqualTypeOf<
+      Result<Count[], InvalidCount>
+    >()
+    expectTypeOf(
+      collect({ n: count(1) }, ({ n }) => new Map([['a', n]])),
+    ).toEqualTypeOf<Result<Map<string, Count>, InvalidCount>>()
+    expectTypeOf(collect({ n: count(1) }, () => undefined)).toEqualTypeOf<
+      Result<undefined, InvalidCount>
+    >()
+  })
+
+  it('a build typed with its Failure union keeps that union, and adds no Error', () => {
+    expectTypeOf(
+      collect({ id: id('a'), n: count(1) }, ({ id, n }): Door | InvalidName =>
+        n > 0 ? new Door(n, id) : new InvalidName('x'),
+      ),
+    ).toEqualTypeOf<Result<Door, InvalidId | InvalidCount | InvalidName>>()
+    expectTypeOf(
+      collect({ id: id('a'), n: count(1) }, ({ id, n }) =>
+        n > 0 ? new Door(n, id) : failure(new InvalidName('x')),
+      ),
+    ).toEqualTypeOf<Result<Door, InvalidId | InvalidCount | InvalidName>>()
+    // A wide value type under a Result annotation: the build vouches for it.
+    expectTypeOf(
+      collect({ n: count(1) }, (): Result<object, InvalidName> => ({})),
+    ).toEqualTypeOf<Result<object, InvalidCount | InvalidName>>()
+    // A wide plain arm next to a marked Failure keeps its Error.
+    expectTypeOf(
+      collect(
+        { n: count(1) },
+        (): object | Failure<never, InvalidName> => ({}),
+      ),
+    ).toEqualTypeOf<Result<object, InvalidCount | InvalidName | Error>>()
+    // A raw union with a wide plain arm keeps its Error.
+    expectTypeOf(
+      collect(
+        { n: count(1) },
+        (): Record<string, Id> | InvalidName => new InvalidName('x'),
+      ),
+    ).toEqualTypeOf<
+      Result<Record<string, Id>, InvalidCount | InvalidName | Error>
+    >()
+  })
+
+  it('a Result return type drops the Error of a wide value arm, keeps an Error it declares, and is not checked', () => {
+    expectTypeOf(
+      collect({ n: count(1) }, (): Result<object, Error> => ({})),
+    ).toEqualTypeOf<Result<object, InvalidCount | Error>>()
+    // The annotation is the build's promise: with a successful part this
+    // returns the RangeError, typed as a Success of object.
+    expectTypeOf(
+      collect({ n: count(1) }, (): Result<object, never> => new RangeError()),
+    ).toEqualTypeOf<Result<object, InvalidCount>>()
+  })
+
+  it('a build typed void, or as an object type only an Error subclass fits, adds nothing, and can hide one (known limit)', () => {
+    class Hidden extends Error {
+      readonly id = 1
+    }
+    expectTypeOf(
+      collect({ n: count(1) }, (): { id: number } => new Hidden()),
+    ).toEqualTypeOf<Result<{ id: number }, InvalidCount>>()
+    expectTypeOf(collect({ n: count(1) }, (): void => {})).toEqualTypeOf<
+      Result<void, InvalidCount>
+    >()
+  })
+
+  it('a build that returns a bare type parameter defers its error type', () => {
+    const pass = <T>(raw: T) => collect({ n: count(1) }, () => raw)
+    expectTypeOf(pass(1)).toEqualTypeOf<Result<number, InvalidCount>>()
+    expectTypeOf(pass<object>({})).toEqualTypeOf<
+      Result<object, InvalidCount | Error>
+    >()
+  })
+
   it('types a tuple and a list parameter', () => {
     collect([id('a'), count(1)], ([i, n]) => {
       expectTypeOf(i).toEqualTypeOf<Id>()
@@ -1176,15 +1296,22 @@ describe('attempt', () => {
     expectTypeOf(collect(idsByKey)).toEqualTypeOf<
       Result<{ readonly [x: string]: Id }, InvalidId>
     >()
+    // A build may return them, with Error in the error type, or without it
+    // when the build vouches for its value by typing its return a Result.
     expectTypeOf(
       collect({ nick: id('a') }, ({ nick }): { nick?: Id } => ({ nick })),
-    ).toEqualTypeOf<Result<{ nick?: Id }, InvalidId>>()
+    ).toEqualTypeOf<Result<{ nick?: Id }, InvalidId | Error>>()
     expectTypeOf(
       collect({ id: id('a') }, ({ id }): Record<string, Id> => ({ a: id })),
-    ).toEqualTypeOf<Result<Record<string, Id>, InvalidId>>()
+    ).toEqualTypeOf<Result<Record<string, Id>, InvalidId | Error>>()
     expectTypeOf(
       collect({ m: nameOf('a') }, ({ m }) => ({ message: m })),
-    ).toEqualTypeOf<Result<{ message: string }, InvalidName>>()
+    ).toEqualTypeOf<Result<{ message: string }, InvalidName | Error>>()
+    expectTypeOf(
+      collect({ id: id('a') }, ({ id }): Result<Record<string, Id>, never> => ({
+        a: id,
+      })),
+    ).toEqualTypeOf<Result<Record<string, Id>, InvalidId>>()
   })
 
   it('refuses a generator function given to tryCatch or to collect as build', () => {
