@@ -1697,3 +1697,57 @@ one-line form: the prototype's `Valid` makes every member optional, one that
 cannot fail included. That is how the prototype wrote it, not a limit: a
 mapped type split on whether a member has an `Error` arm keeps the others
 required (`ValidSplit` in the type probes).
+
+### 2026-12-22 — A `collect` `build` whose return type may hold an `Error` adds `Error` to the error type (#229)
+
+`collect(parts, build)` typed its error as `Failed<P> | ErrorOf<R>`, where
+`R` is what `build` returns. `ErrorOf` reads only the `Error` members of `R`,
+so a `build` typed to return a type an `Error` fits but that names none
+added nothing. With `part: Result<number, Invalid>`,
+`collect({ part }, (): object => new RangeError())` was typed
+`Result<object, Invalid>`, while at run time it returned the `RangeError`,
+so a caller reading `error.tag` as `'invalid'` got a value the type did not
+list. `NotOnlyAnError` lets `object` through, and no cast or `any` was
+needed. The Result Box's `Result.collect` restates the signature, so it had
+the same hole (ADR 0005). The security review of PR 228 found it.
+
+**Decision: the owner chose to type it, not to refuse it.** The error type
+of `collect(parts, build)` is `Failed<P> | PartError<R>`. `PartError` is
+the rule `Failed` already applies to a plain part (the 2026-12-13 amendment,
+item 1): the `Failure` arms through `ErrorOf`, and `Error` when the plain
+arms, those that are neither an `Error` nor a marked `Success`, fail
+`NotPossiblyAnError`'s tests. It moved from `src/result/index.ts` to the
+module-private `src/result/internal.ts`, so the Box restates the same type,
+and the two stay at parity. Measured on TypeScript 5.4, 5.9 and 7.0, with
+`part: Result<Id, Invalid>`:
+
+- A `build` typed `object`, `unknown`, `{}`, `object | null`, a dictionary
+  (`Record<string, Id>`, `Object.fromEntries(…)`), an all-optional object
+  or `{ message: string }` adds `Error`:
+  `Result<Record<string, Id>, Invalid | Error>`. So does a raw union of
+  such a type with an `Error` (`Record<string, Id> | Taken`).
+- A class instance, a DTO with a required member an `Error` lacks, a
+  primitive, an array, a `Map` and `undefined` add nothing, and neither
+  does a `build` typed as a `Result` (`Result<Door, Taken>`), or inferred
+  as `Door | Failure<never, Taken>`, nor one typed `never` or `any`.
+- A `build` vouches for a wide value by typing its return as a `Result`,
+  which keeps `Error` out: `(p): Result<Record<string, Id>, never> => …`
+  is `Result<Record<string, Id>, Invalid>`. Wrapping the value instead
+  does not help: `success` refuses a dictionary, and `result` gives it an
+  `Error` arm.
+- A `build` returning a bare type parameter defers the error type
+  (`PartError<T>`) and resolves at the call site, as `ErrorOf<T>` did.
+- Not closed, as for `success`: a `build` typed `void`, or as an object type
+  a plain `Error` does not fit but an `Error` subclass can
+  (`{ id: number }`), adds nothing and can still hide one.
+
+**Refusing such a `build`, as `attempt` refuses such a body, was
+declined.** It would have made every wide `build` a compile error, the
+dictionary `build` the 2026-12-13 amendment names as a way out of
+`attempt`'s refusal included, and a generic wrapper over `collect` would
+have had to repeat a new guard. Typing it keeps those calls compiling.
+What breaks (**Breaking**, with a CHANGELOG entry) is a call site that
+needs the exact error type: `function f(): Result<Record<string, Id>,
+Invalid> { return collect(parts, (p): Record<string, Id> => …) }` no longer
+compiles. Its fix is the `Result<…, never>` return type above, or a wider
+error type at the call site.

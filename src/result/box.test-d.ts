@@ -396,7 +396,7 @@ describe('fan-in: collect and attempt are static ways in, at parity with /result
     ).toEqualTypeOf<ResultIndex<string, Err<1>>>()
   })
 
-  it('a build typed to return a wide type puts a Failure in the value arm, as result/collect does (inherited limit)', () => {
+  it('a build typed to return a wide type adds Error to the error arm, as with result/collect', () => {
     const wide = collect({ count }, (): object => new RangeError())
     void wide
     expectTypeOf(
@@ -404,7 +404,47 @@ describe('fan-in: collect and attempt are static ways in, at parity with /result
     ).toEqualTypeOf<typeof wide>()
     expectTypeOf(
       Result.collect({ count }, (): object => new RangeError()).unbox(),
-    ).toEqualTypeOf<ResultIndex<object, Err<2>>>()
+    ).toEqualTypeOf<ResultIndex<object, Err<2> | Error>>()
+    const dict = collect({ id }, (p): Record<string, string> => ({ a: p.id }))
+    void dict
+    expectTypeOf(
+      Result.collect({ id }, (p): Record<string, string> => ({
+        a: p.id,
+      })).unbox(),
+    ).toEqualTypeOf<typeof dict>()
+    expectTypeOf(
+      Result.collect({ id }, (p): Record<string, string> => ({
+        a: p.id,
+      })).unbox(),
+    ).toEqualTypeOf<ResultIndex<Record<string, string>, Err<1> | Error>>()
+  })
+
+  it('a build typed with its Failure union keeps that union, as with result/collect', () => {
+    const typed = collect(
+      { count },
+      (p): ResultIndex<Record<string, number>, Err<3>> => ({ n: p.count }),
+    )
+    void typed
+    expectTypeOf(
+      Result.collect(
+        { count },
+        (p): ResultIndex<Record<string, number>, Err<3>> => ({ n: p.count }),
+      ).unbox(),
+    ).toEqualTypeOf<typeof typed>()
+    expectTypeOf(
+      Result.collect(
+        { count },
+        (p): ResultIndex<Record<string, number>, Err<3>> => ({ n: p.count }),
+      ).unbox(),
+    ).toEqualTypeOf<ResultIndex<Record<string, number>, Err<2> | Err<3>>>()
+    const raw = collect({ count }, (p): number | Err<3> => p.count)
+    void raw
+    expectTypeOf(
+      Result.collect({ count }, (p): number | Err<3> => p.count).unbox(),
+    ).toEqualTypeOf<typeof raw>()
+    expectTypeOf(
+      Result.collect({ count }, (p): number | Err<3> => p.count).unbox(),
+    ).toEqualTypeOf<ResultIndex<number, Err<2> | Err<3>>>()
   })
 
   it('attempt holds what result/attempt returns', () => {

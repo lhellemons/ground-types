@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Breaking:** `collect(parts, build)` adds `Error` to its error type when
+  the type `build` returns may hold an `Error` it does not name, as a plain
+  part's type already does: `unknown`, `object`, `{}`, a dictionary such as
+  `Record<string, Id>`, an all-optional object, or a type a plain `Error`
+  fits, such as `{ message: string }`. With `part: Result<number, Invalid>`,
+  `collect({ part }, (): object => new RangeError())` was typed
+  `Result<object, Invalid>` and returned the `RangeError`. It is now typed
+  `Result<object, Invalid | Error>`. A call site typed with the narrower
+  error no longer compiles. Type the `build`'s return as a `Result` when it
+  cannot return an `Error`: `(p): Result<Record<string, Id>, never> => …`.
+  The unexported Result Box's `Result.collect` changes the same way (#229).
+
 ## [0.5.0] - 2026-12-20
 
 Upgrading from 0.4.0: `success`, `failure` and `result` no longer need type

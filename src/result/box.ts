@@ -26,7 +26,7 @@ import type {
 /* Module-private inference machinery, shared with `./index.ts` through a
    module deliberately absent from the exports map — which is what lets this
    class restate member types without widening the public surface. */
-import type { ErrorOf, NotOnlyAnError, ValueOf } from './internal.js'
+import type { ErrorOf, NotOnlyAnError, PartError, ValueOf } from './internal.js'
 
 /**
  * The unboxed type, under the capitalised name: `Result<T, E>` written in
@@ -182,9 +182,9 @@ class ResultBox<R> {
    * A part whose type an `Error` subclass fits (`void`, an object type such
    * as `{ id: number }`) can carry a `Failure` outside the held error arm:
    * the type puts it in the value arm, while at run time it is still a
-   * `Failure`. A part typed `object` adds `Error` to the error arm instead.
-   * A `build` return of any of these types, `object` included, can carry
-   * one outside the error arm.
+   * `Failure`. A part typed `object` adds `Error` to the error arm instead,
+   * and so does a `build` return typed `object`. A `build` return typed
+   * `void` or `{ id: number }` can carry one outside the error arm.
    *
    * A whole parts object typed `{ id: number }` can itself be an `Error`,
    * which the held type does not say. Its own string-keyed properties,
@@ -210,7 +210,7 @@ class ResultBox<R> {
   >(
     parts: P,
     build: (parts: Collected<P>) => R,
-  ): ResultBox<ResultValue<ValueOf<R>, Failed<P> | ErrorOf<R>>>
+  ): ResultBox<ResultValue<ValueOf<R>, Failed<P> | PartError<R>>>
   static collect(
     parts: unknown,
     ...build: [] | [(parts: never) => unknown]
