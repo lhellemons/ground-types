@@ -411,7 +411,9 @@ Result<number, Invalid> => result(x)`, and `if (isFailure(r)) return
 failure(r)` into a `Result` with a different `T`. Both guarantees hold
 for the three constructors, except through `success()` of a value whose
 object type a plain `Error` does not fit but an `Error` subclass can (the
-sharp edge above),
+sharp edge above), of a `void` value (the return of a callback typed
+`() => void`, whose own return type is not checked, so it can be an
+`Error`), or of an `any` value,
 checked rather than assumed. (The combinators are out of this
 amendment's scope: `orElse(caught, r)`, `map(() => caught, r)` and
 `fromMaybe(new Invalid(), caught)` with `caught: unknown` type-check

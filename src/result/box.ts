@@ -111,7 +111,10 @@ class ResultBox<R> {
     return new ResultBox(result<V, E>(value))
   }
 
-  /** @deprecated a Box is already boxed — chain on it directly. */
+  /**
+   * @deprecated a Box is already boxed — chain on it directly. Handed a
+   * Result Box, `box` throws a `TypeError`.
+   */
   static box(value: ResultBox<unknown>): never
   /**
    * Boxes a `Result` already in hand — a factory's output, a combinator
@@ -141,7 +144,22 @@ class ResultBox<R> {
   static box<T, E extends Error>(
     value: ResultBox<unknown> | ResultValue<T, E>,
   ): ResultBox<ResultValue<T, E>> {
-    return new ResultBox(value as ResultValue<T, E>)
+    if (ResultBox.#isBox(value)) {
+      throw new TypeError(
+        'Result.box takes a Result, not a Result Box — chain on the Box directly',
+      )
+    }
+    return new ResultBox(value)
+  }
+
+  /* Whether `value` is a Result Box, by its private field: no trap of a
+     Proxy and no `Symbol.hasInstance` is consulted. */
+  static #isBox(value: unknown): value is ResultBox<unknown> {
+    return (
+      ((typeof value === 'object' && value !== null) ||
+        typeof value === 'function') &&
+      #held in value
+    )
   }
 
   /**
@@ -151,8 +169,10 @@ class ResultBox<R> {
    * (docs/adr/0005-box-classes.md). A value whose type may be an `Error`
    * is refused with {@link NotPossiblyAnErrorBox}'s message naming
    * {@link from}. The guard judges the type, an explicit type argument
-   * included, so an `Error` behind `any`, `void` or an object type that a
-   * plain `Error` does not fit but an `Error` subclass can is not refused:
+   * included, so an `Error` behind `any`, behind `void` (the return of a
+   * callback typed `() => void`, whose own return type is not checked) or
+   * behind an object type that a plain `Error` does not fit but an `Error`
+   * subclass can is not refused:
    * `Result.success<{ id: number }>(new Other())` compiles.
    */
   static success<T extends NotPossiblyAnErrorBox<T>, E extends Error = never>(
@@ -178,12 +198,9 @@ class ResultBox<R> {
   }
 
   /**
-   * Boxes a `Maybe`, reporting absence as the supplied error — the
-   * counterpart of `result/fromMaybe`, whose `=== undefined` check is
-   * inlined, keeping the Box modules free of a runtime maybe/result cycle
-   * (docs/adr/0001-unboxed-maybe-and-result.md). The value is spelled
-   * `T | undefined` so the compiler can infer `T` from it
-   * (docs/adr/0003-currying.md).
+   * Boxes a `Maybe`, holding a `Just` as a `Success` and a `Nothing` as a
+   * `Failure` of the supplied error — the counterpart of
+   * `result/fromMaybe`, applied at once, never curried.
    */
   static fromMaybe<T, E extends Error>(
     error: E,
@@ -200,9 +217,11 @@ class ResultBox<R> {
    * `build` runs on those unboxed parts and the Box holds what it returns,
    * a plain value or a `Result`.
    *
-   * A part whose type an `Error` subclass fits (`void`, an object type such
-   * as `{ id: number }`) can carry a `Failure` outside the held error arm:
-   * the type puts it in the value arm, while at run time it is still a
+   * A part whose type an `Error` subclass fits (an object type such as
+   * `{ id: number }`), or a part typed `void` (the return of a callback
+   * typed `() => void`, whose own return type is not checked, so an `Error`
+   * can come back through it), can carry a `Failure` outside the held error
+   * arm: the type puts it in the value arm, while at run time it is still a
    * `Failure`. A part typed `object` adds `Error` to the error arm instead,
    * and so does a `build` return typed `object`. A `build` return typed
    * `void` or `{ id: number }` can carry one outside the error arm.
@@ -247,13 +266,14 @@ class ResultBox<R> {
    * docblock is the full contract. The Box holds the `Failure` that this
    * attempt's own `take` met, or the body's value as a `Success`; a leave
    * of another attempt's `take`, and any other throw, passes through. A
-   * part handed to `take` whose type an `Error` subclass fits (`object`,
-   * `void`) can carry a `Failure` outside `E`: the type puts it under `E`,
-   * while at run time it is a `Failure` of another error. A body return
-   * whose type an `Error` subclass fits (`void`, an object type such as
-   * `{ id: number }`; an `object` return is refused) can carry a `Failure`
-   * the type puts in the value arm, while at run time it is still a
-   * `Failure`. Hand `take` Results that declare their failures in the
+   * part handed to `take` typed `object`, which an `Error` subclass fits,
+   * or `void` (the return of a callback typed `() => void`, whose own
+   * return type is not checked) can carry a `Failure` outside `E`: the type
+   * puts it under `E`, while at run time it is a `Failure` of another
+   * error. A body return typed as an object type an `Error` subclass fits,
+   * such as `{ id: number }`, or `void` (a body typed `() => void`; an
+   * `object` return is refused) can carry a `Failure` the type puts in the
+   * value arm, while at run time it is still a `Failure`. Hand `take` Results that declare their failures in the
    * error arm and whose value types no `Error` fits, since a `Result`
    * annotation alone does not rule out a hidden one (see {@link collect}),
    * and return a type no `Error` fits. {@link collect} is the declarative
@@ -381,10 +401,12 @@ class ResultBox<R> {
    * Acts on the whole held value — runs `fn` for its side effect and hands
    * this Box back unchanged, return value discarded (see CONTEXT.md's Act
    * entry). The counterpart of `result/act`. `fn` must resolve
-   * synchronously; a thenable return is a compile error.
+   * synchronously; a return type with a thenable arm is a compile error,
+   * judged on `fn`'s declared type, so a callback typed `() => void` can
+   * still return a promise, which is discarded unawaited.
    */
   act<S extends NotAPromise<S>>(fn: (value: R) => S): this {
-    act(fn as (value: unknown) => S)(this.#held)
+    act(fn)(this.#held)
     return this
   }
 

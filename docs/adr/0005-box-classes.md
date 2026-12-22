@@ -603,10 +603,14 @@ module-private `src/result/internal.ts`, with `IsAny`, so the class can
 restate it.
 
 Both statics inherit the limits of their `/result` counterparts, pinned
-so the Result Box keeps parity knowingly. Each comes from a type that an
-`Error` subclass fits structurally (`object`, `void`, an object type
-such as `{ id: number }`), the edge ADR 0001's 2026-11-14 amendment
-records for `success`; in each the type misplaces a `Failure`, which is
+so the Result Box keeps parity knowingly. Each comes from a type that
+can hold an `Error` the type does not show: one an `Error` subclass fits
+structurally (`object`, an object type such as `{ id: number }`), the
+edge ADR 0001's 2026-11-14 amendment records for `success`, or `void`.
+No `Error` is assignable to `void` (`const x: void = new Other()` is
+refused); it comes in as the return of a callback typed `() => void`,
+whose own return type is not checked (`const load: () => void = () =>
+new Other()` compiles), the 2026-11-15 update to that amendment. In each the type misplaces a `Failure`, which is
 still a `Failure` at run time except where a `build` makes something
 else of it (the last case below). A `build` typed to return `void` or
 such an object type can hide a `Failure` outside the declared error arm:
@@ -719,9 +723,27 @@ already took a `Result` of a `Maybe`. The pins are in
 The alternative declined was `<V extends A>(value: V) =>
 Result<ValueOf<V>, ErrorOf<V>>`, which keeps a `Result` return but types
 a bare `Maybe<number>` as `Result<number | undefined, never>` and drops
-the error arm of a Success-only value.
+the phantom error type of a Success-only value.
 
-`result/act`, `ifSuccess` and `ifFailure` check for an `Error` with the
-module-private `internal/is-error` guard, as `isSuccess` and `isFailure`
-do, and import only types from `./index.ts`, which will re-export them
-at the wiring (#227).
+`ifSuccess` and `ifFailure` check for an `Error` with the module-private
+`internal/is-error` guard, as `isSuccess` and `isFailure` do; `act`
+inspects nothing and hands any value to its callback. All three import
+only types from `./index.ts`, which will re-export them at the wiring
+(#227). Their `NotAPromise` constraint judges the callback's declared
+return type, so a callback typed `() => void` can still return a promise,
+which is discarded unawaited.
+
+**`Result.box` refuses a Result Box at run time.** Handed a Result Box,
+which its deprecated overload types as `never`, `box` throws a
+`TypeError`, where it would otherwise hold the Box as a value, so a held
+`Failure` inside it would read as a `Success`. It recognises a Box by
+the class's private field, which consults no Proxy trap and no
+`Symbol.hasInstance`. The guard statics keep the soft behaviour recorded
+under "Guards, asserts, and narrowing on a Box": they answer for a Box
+without throwing. Unwrapping the Box to its held value was the
+alternative declined, since it would make a call the overload marks as
+dead code work.
+
+`Result.fromMaybe` delegates to the bridge `result/fromMaybe`, whose
+`=== undefined` check stays inlined, so the Box modules keep the
+no-runtime-cycle convention under "No cross-Box members".

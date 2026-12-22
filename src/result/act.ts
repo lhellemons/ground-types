@@ -2,9 +2,10 @@
    `./index.ts` yet and reachable through no subpath: the wiring step does
    that and extends the api-surface pins (docs/adr/0005-box-classes.md).
    `./index.ts` will then import this module, so this module imports only
-   types from it and checks for an `Error` with the module-private
-   `internal/is-error` guard, the one `isSuccess` and `isFailure` use: a
-   runtime import would close a cycle. */
+   types from it, and `ifSuccess` and `ifFailure` check for an `Error` with
+   the module-private `internal/is-error` guard, the one `isSuccess` and
+   `isFailure` use: a runtime import would close a cycle. `act` inspects
+   nothing. */
 
 import { curry } from '../fn/index.js'
 import { isError } from '../internal/is-error.js'
@@ -17,8 +18,10 @@ import type { Failure, NotAPromise, Result, Success } from './index.js'
  * entry). `fn` receives the whole `Result<T, E>`, either case. The
  * conditional forms are {@link ifSuccess} and {@link ifFailure}.
  *
- * `fn` must resolve synchronously — see `NotAPromise`. Deliberate
- * fire-and-forget stays expressible: `act((v) => { void track(v) })`.
+ * `fn` must resolve synchronously — see `NotAPromise`, which judges `fn`'s
+ * declared return type: a callback typed `() => void` can still return a
+ * promise, which is discarded unawaited. Deliberate fire-and-forget stays
+ * expressible: `act((v) => { void track(v) })`.
  *
  * Curryable: supply `value` to apply now, or omit it for a Mapper — decided
  * by arity, never by inspecting the value (see docs/adr/0003-currying.md).

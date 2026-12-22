@@ -33,6 +33,16 @@ function edgeSuccesses(): readonly unknown[] {
   ]
 }
 
+/* What `run` throws, for checks on the thrown object itself. */
+function thrownBy(run: () => unknown): unknown {
+  try {
+    run()
+  } catch (thrown) {
+    return thrown
+  }
+  throw new Error('expected run to throw')
+}
+
 describe('act', () => {
   it('runs fn on a Success and hands the same value back, discarding the return', () => {
     const user = { id: 'ada' }
@@ -98,11 +108,13 @@ describe('ifSuccess', () => {
 
   it('counts what isSuccess counts as a Success, by the prototype chain', () => {
     for (const value of edgeSuccesses()) {
-      const fn = vi.fn((_: unknown) => 'discarded')
+      const fn = vi.fn((..._: unknown[]) => 'discarded')
       // Compared with `===`: formatting a revoked Proxy would throw.
       expect(ifSuccess(fn, value as never) === value).toBe(true)
       expect(
-        fn.mock.calls.length === 1 && fn.mock.calls[0]?.[0] === value,
+        fn.mock.calls.length === 1 &&
+          fn.mock.calls[0]?.length === 1 &&
+          fn.mock.calls[0][0] === value,
       ).toBe(true)
     }
   })
@@ -200,14 +212,62 @@ describe('the family', () => {
     ])
   })
 
-  it('lets the exact object thrown by fn escape', () => {
-    const thrown = new RangeError('boom')
-    const boom = () => {
-      throw thrown
+  it('lets the exact object thrown by fn escape, an Error or a frozen plain object', () => {
+    for (const thrown of [
+      new RangeError('boom'),
+      Object.freeze({ reason: 'not an Error' }),
+    ]) {
+      const boom = () => {
+        throw thrown
+      }
+      const runs = [
+        () => act(boom, success(1)),
+        () => act(boom)(success(1)),
+        () => ifSuccess(boom, success(1)),
+        () => ifSuccess(boom)(success(1)),
+        () => ifFailure(boom, failure(new Invalid('bad'))),
+        () => ifFailure(boom)(failure(new Invalid('bad'))),
+      ]
+      for (const run of runs) {
+        expect(thrownBy(run)).toBe(thrown)
+      }
     }
-    expect(() => act(boom, success(1))).toThrow(thrown)
-    expect(() => ifSuccess(boom, success(1))).toThrow(thrown)
-    expect(() => ifFailure(boom, failure(new Invalid('bad')))).toThrow(thrown)
+  })
+
+  it("never reads then on fn's discarded return", () => {
+    let reads = 0
+    const returned = {
+      get then(): undefined {
+        reads += 1
+        return undefined
+      },
+    }
+    const fn = () => returned
+    act(fn, success(1))
+    act(fn)(success(1))
+    ifSuccess(fn, success(1))
+    ifSuccess(fn)(success(1))
+    ifFailure(fn, failure(new Invalid('bad')))
+    ifFailure(fn)(failure(new Invalid('bad')))
+    expect(reads).toBe(0)
+  })
+
+  it('act reads no prototype of the value', () => {
+    let reads = 0
+    const counted = new Proxy(
+      {},
+      {
+        getPrototypeOf() {
+          reads += 1
+          return Object.prototype
+        },
+      },
+    )
+    const fn = vi.fn((_: unknown) => 'discarded')
+    expect(act(fn, counted as Result<object>)).toBe(counted)
+    expect(act(fn)(counted)).toBe(counted)
+    expect(reads).toBe(0)
+    expect(fn.mock.calls.length).toBe(2)
   })
 
   it('discards a promise fn returns, without awaiting it', () => {

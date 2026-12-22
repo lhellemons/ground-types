@@ -427,3 +427,222 @@ describe('terminals', () => {
     expect(() => unbox(undefined)).toThrow(TypeError)
   })
 })
+
+describe('box refuses a Result Box', () => {
+  it('throws a TypeError for a Box, so a reboxed Failure is never read as a Success', () => {
+    const error = invalid()
+    const handed = failed(error)
+    const thrown = thrownBy(() => Result.box(handed))
+    expect(thrown).toBeInstanceOf(TypeError)
+    expect((thrown as Error).message).toBe(
+      'Result.box takes a Result, not a Result Box — chain on the Box directly',
+    )
+    expect(handed.unbox()).toBe(error)
+  })
+
+  it('consults no Proxy trap: a Proxy around a Box, a function, a throwing walk and a revoked Proxy are held as values', () => {
+    const aroundBox = new Proxy(ok(), {})
+    const fn = () => 1
+    for (const value of [aroundBox, fn, ...edgeSuccesses()]) {
+      const held = Result.box(value as free.Result<unknown>).unbox()
+      // Compared with `===`: formatting a revoked Proxy would throw.
+      expect(held === value).toBe(true)
+    }
+  })
+})
+
+describe('null and an empty-message Error through every member', () => {
+  const nullable = (error: Invalid) =>
+    Result.box<number | null, Invalid>(free.failure(error))
+  const heldNull = () => Result.box<number | null, Invalid>(null)
+
+  it('orElse, fallback and mapError recover a Failure to null', () => {
+    const error = invalid()
+    expect(nullable(error).orElse(null).unbox()).toBeNull()
+    const recover = vi.fn((_: Invalid) => free.success(null))
+    expect(nullable(error).fallback(recover).unbox()).toBeNull()
+    expect(nullable(error).mapError(recover).unbox()).toBeNull()
+    expect(recover.mock.calls).toEqual([[error], [error]])
+    expect(recover.mock.calls.every(([arg]) => arg === error)).toBe(true)
+  })
+
+  it('a fold on a held null runs once, receiving null, and hands back its return by identity', () => {
+    const returned = { folded: true }
+    const fold = vi.fn((_: null) => returned)
+    expect(Result.success(null).unbox(fold)).toBe(returned)
+    expect(fold.mock.calls).toEqual([[null]])
+  })
+
+  it('map, andThen, act and ifSuccess each run once on a held null or undefined, receiving it alone', () => {
+    for (const value of [null, undefined]) {
+      const box = Result.box<number | null | undefined, Invalid>(value)
+      const fns = {
+        map: vi.fn((_: unknown) => 'mapped'),
+        andThen: vi.fn((_: unknown) => free.success('chained')),
+        act: vi.fn((_: unknown) => 'discarded'),
+        ifSuccess: vi.fn((_: unknown) => 'discarded'),
+      }
+      expect(box.map(fns.map).unbox()).toBe('mapped')
+      expect(box.andThen(fns.andThen).unbox()).toBe('chained')
+      expect(box.act(fns.act)).toBe(box)
+      expect(box.ifSuccess(fns.ifSuccess)).toBe(box)
+      for (const fn of Object.values(fns)) {
+        expect(fn.mock.calls).toEqual([[value]])
+      }
+    }
+  })
+
+  it('ifFailure and mapError do not run on a held null', () => {
+    const fn = vi.fn((_: Invalid) => new Other('x'))
+    expect(heldNull().ifFailure(fn).mapError(fn).unbox()).toBeNull()
+    expect(fn).not.toHaveBeenCalled()
+  })
+
+  it('an Error with an empty message is the same Failure through every way in and every member', () => {
+    const error = new Invalid('')
+    const free_ = free.failure<Invalid, number>(error)
+    const holders = [
+      Result.from(error),
+      Result.failure(error),
+      Result.box(free_),
+      Result.fromMaybe(error, undefined),
+      Result.collect({ part: free_ }),
+      Result.attempt((take: Take<Invalid>) => take(free_)),
+    ]
+    for (const box of holders) {
+      expect(box.unbox()).toBe(error)
+    }
+    const received = vi.fn((_: unknown) => 'discarded')
+    const box = failed(error)
+    expect(box.map((n) => n + 1).unbox()).toBe(error)
+    expect(box.andThen((n) => free.success(n)).unbox()).toBe(error)
+    expect(box.ifFailure(received).act(received).unbox()).toBe(error)
+    expect(box.mapError((e) => e).unbox()).toBe(error)
+    expect(box.result).toBe(error)
+    expect(thrownBy(() => box.assertSuccess())).toBe(error)
+    expect(received.mock.calls).toEqual([[error], [error]])
+    expect(received.mock.calls.every(([arg]) => arg === error)).toBe(true)
+  })
+})
+
+describe('callbacks run exactly once, with the exact argument', () => {
+  it('a successful collect build receives the parts object itself, once', () => {
+    const parts = { a: free.success(2), b: 3 }
+    const build = vi.fn((p: { a: number; b: number }) => p.a * p.b)
+    expect(Result.collect(parts, build).unbox()).toBe(6)
+    expect(build.mock.calls.length).toBe(1)
+    expect(build.mock.calls[0]?.length).toBe(1)
+    expect(build.mock.calls[0]?.[0]).toBe(parts)
+  })
+
+  it('a successful attempt body receives one take function, once', () => {
+    const body = vi.fn((take: Take<Invalid>) => take(free.success(2)) * 3)
+    expect(Result.attempt(body).unbox()).toBe(6)
+    expect(body.mock.calls.length).toBe(1)
+    expect(body.mock.calls[0]?.length).toBe(1)
+    expect(typeof body.mock.calls[0]?.[0]).toBe('function')
+  })
+
+  it('a successful andThen step receives the held value, once', () => {
+    const user = { id: 'ada' }
+    const step = vi.fn((u: { id: string }) => free.success(u.id))
+    expect(Result.success(user).andThen(step).unbox()).toBe('ada')
+    expect(step.mock.calls.length).toBe(1)
+    expect(step.mock.calls[0]?.length).toBe(1)
+    expect(step.mock.calls[0]?.[0]).toBe(user)
+  })
+
+  it('act and ifSuccess hand an unreadable-prototype value on alone, by identity', () => {
+    for (const value of edgeSuccesses()) {
+      const onAct = vi.fn((..._: unknown[]) => 'discarded')
+      const onSuccess = vi.fn((..._: unknown[]) => 'discarded')
+      Result.box(value as free.Result<unknown>)
+        .act(onAct)
+        .ifSuccess(onSuccess)
+      for (const fn of [onAct, onSuccess]) {
+        // Compared with `===`: formatting a revoked Proxy would throw.
+        expect(fn.mock.calls.length === 1).toBe(true)
+        expect(fn.mock.calls[0]?.length === 1).toBe(true)
+        expect(fn.mock.calls[0]?.[0] === value).toBe(true)
+      }
+    }
+  })
+
+  it('act reads no prototype of the held value', () => {
+    let reads = 0
+    const counted = new Proxy(
+      {},
+      {
+        getPrototypeOf() {
+          reads += 1
+          return Object.prototype
+        },
+      },
+    )
+    const box = Result.box(counted as free.Result<object>)
+    const before = reads
+    box.act(() => 'discarded')
+    expect(reads - before).toBe(0)
+  })
+})
+
+describe('fan-in parity on the guarded paths', () => {
+  it('attempt refuses a body that returns a Promise or a plain thenable, as result/attempt does', () => {
+    const bodies = [() => Promise.resolve(1), () => ({ then() {} })]
+    for (const body of bodies) {
+      const thrown = thrownBy(() => Result.attempt(body as never))
+      expect(thrown).toBeInstanceOf(TypeError)
+      expect((thrown as Error).message).toBe(
+        'attempt requires its body to return a plain value, not a Promise, a thenable or a generator',
+      )
+    }
+  })
+
+  it('collect of a whole Error with an Error-valued cause holds that cause, and build never runs, as result/collect does', () => {
+    const cause = new Other('cause')
+    const whole = new Invalid('whole')
+    Object.defineProperty(whole, 'cause', { value: cause, enumerable: false })
+    const build = vi.fn(() => 1)
+    expect(Result.collect(whole as never, build).unbox()).toBe(cause)
+    expect(free.collect(whole as never, build)).toBe(cause)
+    expect(build).not.toHaveBeenCalled()
+  })
+})
+
+describe('thrown objects and discarded returns', () => {
+  it('every member that takes a callback lets a thrown frozen plain object escape by identity', () => {
+    const thrown = Object.freeze({ reason: 'not an Error' })
+    const boom = (): never => {
+      throw thrown
+    }
+    const runs = [
+      () => ok().map(boom),
+      () => ok().andThen(boom),
+      () => failed().mapError(boom),
+      () => failed().fallback(boom),
+      () => ok().act(boom),
+      () => ok().ifSuccess(boom),
+      () => failed().ifFailure(boom),
+      () => ok().unbox(boom),
+      () => Result.collect({}, boom),
+      () => Result.attempt(boom),
+    ]
+    for (const run of runs) {
+      expect(thrownBy(run)).toBe(thrown)
+    }
+  })
+
+  it("the act members never read then on a callback's discarded return", () => {
+    let reads = 0
+    const returned = {
+      get then(): undefined {
+        reads += 1
+        return undefined
+      },
+    }
+    const fn = () => returned
+    ok().act(fn).ifSuccess(fn)
+    failed().act(fn).ifFailure(fn)
+    expect(reads).toBe(0)
+  })
+})
