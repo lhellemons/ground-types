@@ -314,7 +314,8 @@ stays expressible: `ifSuccess(v => { void track(v) })`.
 `ifNothing` a zero-argument callback — a Nothing carries nothing to
 inspect. The functional forms take and return the whole widened type; the
 Box members return `this`, preserving narrowing, sanctioned by the
-amended parity rule.
+amended parity rule. **Update, 2026-12-23:** the unapplied `result/act`
+hands back the type it is applied to; see the amendment of that date.
 
 The name `act` was kept over the recommended `tap` even though _Action_
 sits on the Call entry's `_Avoid_` list — an Act is something done _to_ a
@@ -694,3 +695,33 @@ limits above at today's parity, the whole parts object handed to
 which implements that signature as pinned. Neither part
 changes a pinned signature without an amendment. The Boxes stay out of
 the `exports` map and the root entry until the wiring (#227).
+
+### 2026-12-23 — The unapplied `result/act` hands back its argument's type (#225)
+
+The 2026-12-20 amendment left the shape of the curried `act` fix to the
+Result Box implementation. The owner chose it through the question tool.
+`act(fn)` now returns `<V extends A>(value: V) => V`, where it returned
+`<T, E extends Error = Error>(value: Result<T, E> & A) => Result<T, E>`:
+it takes any value the callback takes and hands it back with its own
+type. A callback over `Result<Maybe<number>, Invalid>` applies to a value
+of that type and to a `Maybe<number>`, each handed back as itself, and a
+callback over `Result<string, E>` still refuses a `Result<number, E>`.
+
+That is a narrowing of the old return: `act(log)(seed)` with
+`seed: Success<number, never>` is `Success<number, never>`, where it was a
+`Result`. `act` changes nothing, so the narrower type is sound, and
+`pipe(input, act(log), map(…))` keeps every arm, as pinned before. The
+applied `act(fn, value)`, `ifSuccess` and `ifFailure` keep their
+signatures and their widened `Result<T, E>` returns; their curried forms
+already took a `Result` of a `Maybe`. The pins are in
+`src/result/act.test-d.ts` and `src/result/nullish-success.test-d.ts`.
+
+The alternative declined was `<V extends A>(value: V) =>
+Result<ValueOf<V>, ErrorOf<V>>`, which keeps a `Result` return but types
+a bare `Maybe<number>` as `Result<number | undefined, never>` and drops
+the error arm of a Success-only value.
+
+`result/act`, `ifSuccess` and `ifFailure` check for an `Error` with the
+module-private `internal/is-error` guard, as `isSuccess` and `isFailure`
+do, and import only types from `./index.ts`, which will re-export them
+at the wiring (#227).

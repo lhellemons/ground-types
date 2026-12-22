@@ -5,6 +5,22 @@
    export clauses fail, and fail in the direction that hands the *class* the
    type meaning. See docs/adr/0005-box-classes.md. */
 
+import { act, ifFailure, ifSuccess } from './act.js'
+import {
+  andThen,
+  assertSuccess,
+  attempt,
+  collect,
+  failure,
+  fallback,
+  fromMaybe,
+  isFailure,
+  isSuccess,
+  map,
+  mapError,
+  orElse,
+  result,
+} from './index.js'
 import type {
   AttemptGuard,
   Collected,
@@ -51,13 +67,6 @@ export type NotPossiblyAnErrorBox<T> =
     ? 'This value may be an Error — box it with Result.from(), not Result.success()'
     : unknown
 
-/** Every member throws: the surface is pinned ahead of its implementation. */
-function notImplemented(..._args: unknown[]): never {
-  throw new Error(
-    'Not implemented — the Box surface is pinned, not built; see docs/adr/0005-box-classes.md',
-  )
-}
-
 /**
  * The Result Box: a transient chain builder over an unboxed `Result` (see
  * CONTEXT.md's Box entry). Enter through a static factory, chain, and leave
@@ -68,8 +77,17 @@ function notImplemented(..._args: unknown[]): never {
  * (docs/adr/0005-box-classes.md).
  */
 class ResultBox<R> {
-  private constructor() {
-    /* Instances come only from the static factories. */
+  readonly #held: R
+
+  /* Instances come only from the static factories. */
+  private constructor(held: R) {
+    this.#held = held
+  }
+
+  /* The held value, typed as the `Result` the `/result` functions take:
+     the checker cannot relate an unresolved `R` to one. */
+  get #result(): ResultValue<ValueOf<R>, ErrorOf<R>> {
+    return this.#held as ResultValue<ValueOf<R>, ErrorOf<R>>
   }
 
   /**
@@ -90,7 +108,7 @@ class ResultBox<R> {
   static from<V, E extends Error = ErrorArmOf<V>>(
     value: V | NoInfer<E>,
   ): ResultBox<ResultValue<Exclude<V, Error>, ErrorArmFor<E>>> {
-    return notImplemented(value)
+    return new ResultBox(result<V, E>(value))
   }
 
   /** @deprecated a Box is already boxed — chain on it directly. */
@@ -123,7 +141,7 @@ class ResultBox<R> {
   static box<T, E extends Error>(
     value: ResultBox<unknown> | ResultValue<T, E>,
   ): ResultBox<ResultValue<T, E>> {
-    return notImplemented(value)
+    return new ResultBox(value as ResultValue<T, E>)
   }
 
   /**
@@ -140,7 +158,10 @@ class ResultBox<R> {
   static success<T extends NotPossiblyAnErrorBox<T>, E extends Error = never>(
     value: T,
   ): ResultBox<Success<T, NoInfer<E>>> {
-    return notImplemented(value)
+    /* The guard above is `success`'s, worded for the Box, but the checker
+       cannot relate the two constraints for an unresolved `T`, so the
+       value is marked here as `success` marks it, with a cast. */
+    return new ResultBox(value as Success<T, E>)
   }
 
   /**
@@ -153,13 +174,13 @@ class ResultBox<R> {
   static failure<E extends Error, T = never>(
     error: E,
   ): ResultBox<Failure<NoInfer<T>, E>> {
-    return notImplemented(error)
+    return new ResultBox(failure<E, T>(error))
   }
 
   /**
    * Boxes a `Maybe`, reporting absence as the supplied error — the
-   * counterpart of `result/fromMaybe`. The runtime check is inlined,
-   * keeping the Box modules free of a runtime maybe/result cycle
+   * counterpart of `result/fromMaybe`, whose `=== undefined` check is
+   * inlined, keeping the Box modules free of a runtime maybe/result cycle
    * (docs/adr/0001-unboxed-maybe-and-result.md). The value is spelled
    * `T | undefined` so the compiler can infer `T` from it
    * (docs/adr/0003-currying.md).
@@ -168,7 +189,7 @@ class ResultBox<R> {
     error: E,
     value: T | undefined,
   ): ResultBox<ResultValue<T, E>> {
-    return notImplemented(error, value)
+    return new ResultBox(fromMaybe(error, value))
   }
 
   /**
@@ -212,10 +233,12 @@ class ResultBox<R> {
     build: (parts: Collected<P>) => R,
   ): ResultBox<ResultValue<ValueOf<R>, Failed<P> | PartError<R>>>
   static collect(
-    parts: unknown,
+    parts: Parts,
     ...build: [] | [(parts: never) => unknown]
   ): unknown {
-    return notImplemented(parts, ...build)
+    /* Forwarded with its arity, which `collect` checks. */
+    const forward: (parts: Parts, ...build: unknown[]) => unknown = collect
+    return new ResultBox(forward(parts, ...build))
   }
 
   /**
@@ -239,7 +262,7 @@ class ResultBox<R> {
   static attempt<T extends AttemptGuard<T>, E extends Error = Error>(
     body: (take: Take<E>) => T,
   ): ResultBox<ResultValue<T, E>> {
-    return notImplemented(body)
+    return new ResultBox(attempt<T, E>(body))
   }
 
   /** @deprecated `isSuccess` asks about a value, not a Box — use `box.isSuccess()`. */
@@ -251,7 +274,7 @@ class ResultBox<R> {
   static isSuccess<T, E extends Error = Error>(
     value: ResultBox<unknown> | ResultValue<T, E>,
   ): boolean {
-    return notImplemented(value)
+    return isSuccess(value as ResultValue<T, E>)
   }
 
   /** @deprecated `isFailure` asks about a value, not a Box — use `box.isFailure()`. */
@@ -263,7 +286,7 @@ class ResultBox<R> {
   static isFailure<T, E extends Error = Error>(
     value: ResultBox<unknown> | ResultValue<T, E>,
   ): boolean {
-    return notImplemented(value)
+    return isFailure(value as ResultValue<T, E>)
   }
 
   /**
@@ -273,7 +296,7 @@ class ResultBox<R> {
   static assertSuccess<T, E extends Error = Error>(
     value: T | E,
   ): Success<T, E> {
-    return notImplemented(value)
+    return assertSuccess<T, E>(value)
   }
 
   /**
@@ -282,12 +305,12 @@ class ResultBox<R> {
    * {@link isFailure} there.
    */
   isSuccess(): this is ResultBox<Exclude<R, Error>> {
-    return notImplemented()
+    return isSuccess(this.#result)
   }
 
   /** Instance predicate: narrows this Box to one holding a `Failure`. */
   isFailure(): this is ResultBox<Extract<R, Error>> {
-    return notImplemented()
+    return isFailure(this.#result)
   }
 
   /**
@@ -296,7 +319,7 @@ class ResultBox<R> {
    * rather than a terminal.
    */
   assertSuccess(): ResultBox<Success<ValueOf<R>, ErrorOf<R>>> {
-    return notImplemented()
+    return new ResultBox(assertSuccess(this.#result))
   }
 
   /**
@@ -308,7 +331,7 @@ class ResultBox<R> {
   map<U extends NotAResult<U>>(
     fn: (value: ValueOf<R>) => U,
   ): ResultBox<ResultValue<U, ErrorOf<R>>> {
-    return notImplemented(fn)
+    return new ResultBox(map(fn, this.#result))
   }
 
   /**
@@ -319,7 +342,7 @@ class ResultBox<R> {
   andThen<U extends NotAPromise<U>>(
     fn: (value: ValueOf<R>) => U,
   ): ResultBox<ResultValue<ValueOf<U>, ErrorOf<R> | ErrorOf<U>>> {
-    return notImplemented(fn)
+    return new ResultBox(andThen(fn, this.#result))
   }
 
   /**
@@ -331,7 +354,7 @@ class ResultBox<R> {
   mapError<S extends NotAPromise<S>>(
     fn: (error: ErrorOf<R>) => S,
   ): ResultBox<ResultValue<ValueOf<R> | ValueOf<S>, ErrorOf<S>>> {
-    return notImplemented(fn)
+    return new ResultBox(mapError(fn, this.#result))
   }
 
   /**
@@ -339,7 +362,7 @@ class ResultBox<R> {
    * `Success` and says so — the counterpart of `result/orElse`.
    */
   orElse(defaultValue: ValueOf<R>): ResultBox<Success<ValueOf<R>, ErrorOf<R>>> {
-    return notImplemented(defaultValue)
+    return new ResultBox(orElse(defaultValue, this.#result))
   }
 
   /**
@@ -351,7 +374,7 @@ class ResultBox<R> {
       error: Failure<ValueOf<R>, ErrorOf<R>>,
     ) => Success<ValueOf<R>, ErrorOf<R>>,
   ): ResultBox<Success<ValueOf<R>, ErrorOf<R>>> {
-    return notImplemented(fn)
+    return new ResultBox(fallback(fn, this.#result))
   }
 
   /**
@@ -361,17 +384,20 @@ class ResultBox<R> {
    * synchronously; a thenable return is a compile error.
    */
   act<S extends NotAPromise<S>>(fn: (value: R) => S): this {
-    return notImplemented(fn)
+    act(fn as (value: unknown) => S)(this.#held)
+    return this
   }
 
   /** Acts only when the held value is a `Success`, receiving it. */
   ifSuccess<S extends NotAPromise<S>>(fn: (value: ValueOf<R>) => S): this {
-    return notImplemented(fn)
+    ifSuccess(fn, this.#result)
+    return this
   }
 
   /** Acts only when the held value is a `Failure`, receiving its error. */
   ifFailure<S extends NotAPromise<S>>(fn: (error: ErrorOf<R>) => S): this {
-    return notImplemented(fn)
+    ifFailure(fn, this.#result)
+    return this
   }
 
   /** Terminal: hands back the held unboxed value. */
@@ -382,13 +408,17 @@ class ResultBox<R> {
    * (docs/adr/0003-currying.md), and a compile error.
    */
   unbox<U>(fn: (value: R) => U): U
-  unbox<U>(fn?: (value: R) => U): R | U {
-    return notImplemented(fn)
+  unbox<U>(...fn: [] | [(value: R) => U]): R | U {
+    if (fn.length === 0) {
+      return this.#held
+    }
+    const [fold] = fn
+    return fold(this.#held)
   }
 
   /** Terminal: the held unboxed value, as a property read. */
   get result(): R {
-    return notImplemented()
+    return this.#held
   }
 }
 

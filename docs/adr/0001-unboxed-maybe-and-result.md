@@ -715,7 +715,9 @@ stub, so both are pinned in `nullish-success.test-d.ts` and handed to the act
 and Box work (#89). **Update, 2026-12-20:** ADR 0005's 2026-12-20
 amendment (#223) hands the curried overload to the Result Box
 implementation (#225), which makes the `Result<Maybe<number>, Invalid>`
-case compile.
+case compile. **Update, 2026-12-23:** it does: the unapplied `act` now
+hands back the type it is applied to (ADR 0005's amendment of that
+date).
 
 Costs, on record. A nullish arm carries no phantom, so `Success<undefined,
 Invalid>` and `Success<undefined, Other>` are the same type, `undefined`;

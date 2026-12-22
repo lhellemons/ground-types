@@ -2,14 +2,15 @@ import { describe, expectTypeOf, it } from 'vitest'
 import { act, ifFailure, ifSuccess } from './act.js'
 import { map } from './index.js'
 import { pipe } from '../fn/index.js'
-import type { Result } from './index.js'
+import type { Failure, Result, Success } from './index.js'
 
 /**
  * Pins the act family's signatures on `/result` (#50): callbacks generic
  * over `R extends NotAPromise<R>` with returns discarded, thenables a
  * worded compile error, returns widened to `Result<T, E>`, `ifFailure`'s
  * error parameter narrowing like `mapError`'s, and deferred-generic
- * unapplied forms mirroring `result/map`.
+ * unapplied forms mirroring `result/map`, except that `act`'s hands back the
+ * type it is applied to (#225).
  */
 
 class Invalid extends Error {
@@ -18,6 +19,8 @@ class Invalid extends Error {
 
 declare const input: Result<number, RangeError>
 declare const log: (x: unknown) => void
+declare const seed: Success<number, never>
+declare const failed: Failure<number, Invalid>
 
 describe('act', () => {
   it('applied: receives the whole Result, hands it back widened', () => {
@@ -28,6 +31,17 @@ describe('act', () => {
     expectTypeOf(act((r) => JSON.stringify(r), input)).toEqualTypeOf<
       Result<number, RangeError>
     >()
+  })
+
+  it('deferred: hands back the type it is applied to, a narrowed one included', () => {
+    expectTypeOf(act(log)(input)).toEqualTypeOf<Result<number, RangeError>>()
+    expectTypeOf(act(log)(seed)).toEqualTypeOf<Success<number, never>>()
+    expectTypeOf(act(log)(failed)).toEqualTypeOf<Failure<number, Invalid>>()
+  })
+
+  it('deferred: refuses a value the callback cannot take', () => {
+    // @ts-expect-error — a Result<number, RangeError> is no Result<string, RangeError>
+    act((_r: Result<string, RangeError>) => 1)(input)
   })
 
   it('deferred: stays generic, so a wide logger does not collapse the chain', () => {
