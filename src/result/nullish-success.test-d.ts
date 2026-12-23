@@ -493,10 +493,24 @@ describe('a Success narrowed out of a Result<number | undefined, E> keeps its un
   })
 })
 
-describe('the curried act family, a stub, does not take a Result<Maybe<T>, E> argument', () => {
-  it('act with a Result<Maybe<number>, E> callback applies to a Maybe<number> but not to the Result', () => {
-    act((_x: Result<Maybe<number>, Invalid>) => 1)(maybe)
-    // @ts-expect-error - the applied T and E infer number and Error, and Result<number, Error> & A excludes undefined; the Result Box implementation (#225) makes this compile (docs/adr/0005-box-classes.md, the 2026-12-20 amendment)
-    act((_x: Result<Maybe<number>, Invalid>) => 1)(mn)
+describe('the curried act takes a Result<Maybe<T>, E> argument', () => {
+  it('act with a Result<Maybe<number>, E> callback applies to a Maybe<number> and to the Result, each handed back as itself', () => {
+    expectTypeOf(
+      act((_x: Result<Maybe<number>, Invalid>) => 1)(maybe),
+    ).toEqualTypeOf<Maybe<number>>()
+    expectTypeOf(
+      act((_x: Result<Maybe<number>, Invalid>) => 1)(mn),
+    ).toEqualTypeOf<Result<Maybe<number>, Invalid>>()
+  })
+
+  it('the applied act takes it too', () => {
+    expectTypeOf(
+      act((_x: Result<Maybe<number>, Invalid>) => 1, mn),
+    ).toEqualTypeOf<Result<Maybe<number>, Invalid>>()
+  })
+
+  it('a callback over a narrower type still refuses the Result', () => {
+    // @ts-expect-error - a Result<Maybe<number>, Invalid> is no Result<number, Invalid>
+    act((_x: Result<number, Invalid>) => 1)(mn)
   })
 })

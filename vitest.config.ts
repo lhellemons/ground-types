@@ -25,12 +25,6 @@ export default defineConfig({
         'src/brand/index.ts',
         'src/call/types.ts',
         'src/result/internal.ts',
-        // The Result Box and the Result act family are pinned but
-        // unimplemented — every member throws (see
-        // docs/adr/0005-box-classes.md). The implementation effort removes
-        // these lines along with the stubs.
-        'src/result/act.ts',
-        'src/result/box.ts',
       ],
       thresholds: {
         lines: 90,

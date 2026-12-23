@@ -411,7 +411,9 @@ Result<number, Invalid> => result(x)`, and `if (isFailure(r)) return
 failure(r)` into a `Result` with a different `T`. Both guarantees hold
 for the three constructors, except through `success()` of a value whose
 object type a plain `Error` does not fit but an `Error` subclass can (the
-sharp edge above),
+sharp edge above), of a `void` value (the return of a callback typed
+`() => void`, whose own return type is not checked, so it can be an
+`Error`), or of an `any` value,
 checked rather than assumed. (The combinators are out of this
 amendment's scope: `orElse(caught, r)`, `map(() => caught, r)` and
 `fromMaybe(new Invalid(), caught)` with `caught: unknown` type-check
@@ -715,7 +717,9 @@ stub, so both are pinned in `nullish-success.test-d.ts` and handed to the act
 and Box work (#89). **Update, 2026-12-20:** ADR 0005's 2026-12-20
 amendment (#223) hands the curried overload to the Result Box
 implementation (#225), which makes the `Result<Maybe<number>, Invalid>`
-case compile.
+case compile. **Update, 2026-12-23:** it does: the unapplied `act` now
+hands back the type it is applied to (ADR 0005's amendment of that
+date).
 
 Costs, on record. A nullish arm carries no phantom, so `Success<undefined,
 Invalid>` and `Success<undefined, Other>` are the same type, `undefined`;

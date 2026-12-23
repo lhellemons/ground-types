@@ -314,7 +314,8 @@ stays expressible: `ifSuccess(v => { void track(v) })`.
 `ifNothing` a zero-argument callback — a Nothing carries nothing to
 inspect. The functional forms take and return the whole widened type; the
 Box members return `this`, preserving narrowing, sanctioned by the
-amended parity rule.
+amended parity rule. **Update, 2026-12-23:** the unapplied `result/act`
+hands back the type it is applied to; see the amendment of that date.
 
 The name `act` was kept over the recommended `tap` even though _Action_
 sits on the Call entry's `_Avoid_` list — an Act is something done _to_ a
@@ -602,10 +603,14 @@ module-private `src/result/internal.ts`, with `IsAny`, so the class can
 restate it.
 
 Both statics inherit the limits of their `/result` counterparts, pinned
-so the Result Box keeps parity knowingly. Each comes from a type that an
-`Error` subclass fits structurally (`object`, `void`, an object type
-such as `{ id: number }`), the edge ADR 0001's 2026-11-14 amendment
-records for `success`; in each the type misplaces a `Failure`, which is
+so the Result Box keeps parity knowingly. Each comes from a type that
+can hold an `Error` the type does not show: one an `Error` subclass fits
+structurally (`object`, an object type such as `{ id: number }`), the
+edge ADR 0001's 2026-11-14 amendment records for `success`, or `void`.
+No `Error` is assignable to `void` (`const x: void = new Other()` is
+refused); it comes in as the return of a callback typed `() => void`,
+whose own return type is not checked (`const load: () => void = () =>
+new Other()` compiles), the 2026-11-15 update to that amendment. In each the type misplaces a `Failure`, which is
 still a `Failure` at run time except where a `build` makes something
 else of it (the last case below). A `build` typed to return `void` or
 such an object type can hide a `Failure` outside the declared error arm:
@@ -694,3 +699,52 @@ limits above at today's parity, the whole parts object handed to
 which implements that signature as pinned. Neither part
 changes a pinned signature without an amendment. The Boxes stay out of
 the `exports` map and the root entry until the wiring (#227).
+
+### 2026-12-23 — The unapplied `result/act` hands back its argument's type (#225)
+
+The 2026-12-20 amendment left the shape of the curried `act` fix to the
+Result Box implementation. The owner chose it through the question tool.
+`act(fn)` now returns `<V extends A>(value: V) => V`, where it returned
+`<T, E extends Error = Error>(value: Result<T, E> & A) => Result<T, E>`:
+it takes any value the callback takes and hands it back with its own
+type. A callback over `Result<Maybe<number>, Invalid>` applies to a value
+of that type and to a `Maybe<number>`, each handed back as itself, and a
+callback over `Result<string, E>` still refuses a `Result<number, E>`.
+
+That is a narrowing of the old return: `act(log)(seed)` with
+`seed: Success<number, Invalid>` is `Success<number, Invalid>`, where it
+was a `Result<number, Invalid>`. `act` changes nothing, so the narrower type is sound, and
+`pipe(input, act(log), map(…))` keeps every arm, as pinned before. The
+applied `act(fn, value)`, `ifSuccess` and `ifFailure` keep their
+signatures and their widened `Result<T, E>` returns; their curried forms
+already took a `Result` of a `Maybe`. The pins are in
+`src/result/act.test-d.ts` and `src/result/nullish-success.test-d.ts`.
+
+The alternative declined was `<V extends A>(value: V) =>
+Result<ValueOf<V>, ErrorOf<V>>`, which keeps a `Result` return but types
+a bare `Maybe<number>` as `Result<number | undefined, never>` and drops
+the phantom error type of a Success-only value.
+
+`ifSuccess` and `ifFailure` check for an `Error` with the module-private
+`internal/is-error` guard, as `isSuccess` and `isFailure` do; `act`
+inspects nothing and hands any value to its callback. All three import
+only types from `./index.ts`, which will re-export them at the wiring
+(#227). Their `NotAPromise` constraint judges the callback's declared
+return type, so a callback typed `() => void` can still return a promise,
+which is discarded unawaited.
+
+**`Result.box` refuses a Result Box at run time.** Handed an instance
+that carries the Result Box's private field, which its deprecated
+overload types as `never`, `box` throws a `TypeError`, where it would
+otherwise hold the Box as a value, so a held `Failure` inside it would
+read as a `Success`. The private-field check consults no Proxy trap and
+no `Symbol.hasInstance`, so a Proxy around a Box, which carries no such
+field, is held as a value, though the overload still types it `never`. The guard statics keep the soft behaviour recorded
+under "Guards, asserts, and narrowing on a Box": they answer for a Box
+without throwing. Unwrapping the Box to its held value was the
+alternative declined, since it would make a call the overload marks as
+dead code work.
+
+`Result.fromMaybe` delegates to the bridge `result/fromMaybe`, whose
+`=== undefined` check stays inlined, so the Box modules keep the
+no-runtime-cycle convention under "No cross-Box members".
