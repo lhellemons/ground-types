@@ -828,7 +828,7 @@ describe('collect with a build step', () => {
     >()
   })
 
-  it('a build typed with its Failure union keeps that union, and adds no Error', () => {
+  it('a build typed with its Failure union keeps that union; a narrow value arm adds no Error, a wide plain one adds Error', () => {
     expectTypeOf(
       collect({ id: id('a'), n: count(1) }, ({ id, n }): Door | InvalidName =>
         n > 0 ? new Door(n, id) : new InvalidName('x'),

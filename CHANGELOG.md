@@ -19,8 +19,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `build`'s return as a `Result` drops the `Error` a wide value adds and
   keeps any `Error` the `Result` declares:
   `(p): Result<Record<string, Id>, never> => …` adds nothing. The
-  annotation is not checked, so use it only for a `build` that cannot
-  return an `Error`.
+  annotation is not checked: its error type must name every `Error` the
+  `build` can return, so `never` fits only a `build` that returns none.
   The unexported Result Box's `Result.collect` changes the same way (#229).
 
 ## [0.5.0] - 2026-12-20
