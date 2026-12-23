@@ -1738,11 +1738,12 @@ and the two stay at parity. Measured on TypeScript 5.4, 5.9 and 7.0, with
   add `Error`, and so does a symbol-indexed type
   (`{ [key: symbol]: unknown }`) and a wide plain arm next to a marked
   `Failure` (`object | Failure<never, Taken>`).
-- A class instance or DTO whose type a plain `Error` does not fit, such as
-  `Door`, whose required members a plain `Error` lacks, a primitive, an
-  array, a `Map` and `undefined` add nothing, and neither
-  does a `build` typed as a `Result` (`Result<Door, Taken>`), or inferred
-  as `Door | Failure<never, Taken>`, nor one typed `never` or `any`.
+- A class instance or DTO whose type neither the empty object nor a plain
+  `Error` fits, such as `Door`, whose required members a plain `Error`
+  lacks, a primitive, an array, a `Map` and `undefined` add nothing, and
+  a `build` typed as a `Result` (`Result<Door, Taken>`), or inferred
+  as `Door | Failure<never, Taken>`, or typed `never` or `any`, adds no
+  extra `Error`.
 - Typing a `build`'s return as a `Result` drops the `Error` that a wide
   value arm would add, and keeps any `Error` the `Result` declares:
   `(p): Result<Record<string, Id>, never> => …` is
