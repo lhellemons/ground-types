@@ -712,8 +712,8 @@ of that type and to a `Maybe<number>`, each handed back as itself, and a
 callback over `Result<string, E>` still refuses a `Result<number, E>`.
 
 That is a narrowing of the old return: `act(log)(seed)` with
-`seed: Success<number, never>` is `Success<number, never>`, where it was a
-`Result`. `act` changes nothing, so the narrower type is sound, and
+`seed: Success<number, Invalid>` is `Success<number, Invalid>`, where it
+was a `Result<number, Invalid>`. `act` changes nothing, so the narrower type is sound, and
 `pipe(input, act(log), map(…))` keeps every arm, as pinned before. The
 applied `act(fn, value)`, `ifSuccess` and `ifFailure` keep their
 signatures and their widened `Result<T, E>` returns; their curried forms
@@ -733,12 +733,13 @@ only types from `./index.ts`, which will re-export them at the wiring
 return type, so a callback typed `() => void` can still return a promise,
 which is discarded unawaited.
 
-**`Result.box` refuses a Result Box at run time.** Handed a Result Box,
-which its deprecated overload types as `never`, `box` throws a
-`TypeError`, where it would otherwise hold the Box as a value, so a held
-`Failure` inside it would read as a `Success`. It recognises a Box by
-the class's private field, which consults no Proxy trap and no
-`Symbol.hasInstance`. The guard statics keep the soft behaviour recorded
+**`Result.box` refuses a Result Box at run time.** Handed an instance
+that carries the Result Box's private field, which its deprecated
+overload types as `never`, `box` throws a `TypeError`, where it would
+otherwise hold the Box as a value, so a held `Failure` inside it would
+read as a `Success`. The private-field check consults no Proxy trap and
+no `Symbol.hasInstance`, so a Proxy around a Box, which carries no such
+field, is held as a value, though the overload still types it `never`. The guard statics keep the soft behaviour recorded
 under "Guards, asserts, and narrowing on a Box": they answer for a Box
 without throwing. Unwrapping the Box to its held value was the
 alternative declined, since it would make a call the overload marks as

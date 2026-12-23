@@ -19,7 +19,7 @@ class Invalid extends Error {
 
 declare const input: Result<number, RangeError>
 declare const log: (x: unknown) => void
-declare const seed: Success<number, never>
+declare const seed: Success<number, Invalid>
 declare const failed: Failure<number, Invalid>
 
 describe('act', () => {
@@ -35,7 +35,7 @@ describe('act', () => {
 
   it('deferred: hands back the type it is applied to, a narrowed one included', () => {
     expectTypeOf(act(log)(input)).toEqualTypeOf<Result<number, RangeError>>()
-    expectTypeOf(act(log)(seed)).toEqualTypeOf<Success<number, never>>()
+    expectTypeOf(act(log)(seed)).toEqualTypeOf<Success<number, Invalid>>()
     expectTypeOf(act(log)(failed)).toEqualTypeOf<Failure<number, Invalid>>()
   })
 

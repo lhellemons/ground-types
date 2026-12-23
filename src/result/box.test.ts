@@ -131,6 +131,38 @@ describe('collect', () => {
     )
   })
 
+  it('forwards its arity without the array iterator: replaced, it changes nothing', () => {
+    const proto = Object.getPrototypeOf([][Symbol.iterator]()) as {
+      next: () => unknown
+    }
+    const originalNext = proto.next
+    const originalIterator = Array.prototype[Symbol.iterator]
+    const parts = { a: free.success(2), b: 3 }
+    const build = vi.fn((p: { a: number; b: number }) => p.a * p.b)
+    try {
+      proto.next = () => ({ done: true, value: undefined })
+      Array.prototype[Symbol.iterator] = function* () {
+        // yields nothing
+      } as (typeof Array.prototype)[typeof Symbol.iterator]
+      const boxed = Result.collect(parts, build).unbox()
+      const freed = free.collect(parts, build)
+      expect(boxed).toBe(6)
+      expect(boxed).toBe(freed)
+      expect(build.mock.calls.length).toBe(2)
+      expect(Result.collect(parts).unbox()).toBe(free.collect(parts))
+      const refused = thrownBy(() =>
+        Result.collect({ a: 1 }, undefined as never),
+      )
+      expect(refused).toBeInstanceOf(TypeError)
+      expect((refused as Error).message).toBe(
+        'collect requires its build argument to be a function',
+      )
+    } finally {
+      proto.next = originalNext
+      Array.prototype[Symbol.iterator] = originalIterator
+    }
+  })
+
   it('refuses an argument that is not an object, as result/collect does', () => {
     expect(() => Result.collect(null as never)).toThrow(
       new TypeError('collect requires an object of parts, a tuple or a list'),
@@ -438,6 +470,13 @@ describe('box refuses a Result Box', () => {
       'Result.box takes a Result, not a Result Box — chain on the Box directly',
     )
     expect(handed.unbox()).toBe(error)
+  })
+
+  it('holds a Proxy around a Box, which carries no private field, as a value, though the overload types it never', () => {
+    const inner = failed()
+    const aroundBox = new Proxy(inner, {})
+    const held: never = Result.box(aroundBox)
+    expect((held as { unbox(): unknown }).unbox()).toBe(aroundBox)
   })
 
   it('consults no Proxy trap: a Proxy around a Box, a function, a throwing walk and a revoked Proxy are held as values', () => {

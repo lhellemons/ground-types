@@ -112,8 +112,10 @@ class ResultBox<R> {
   }
 
   /**
-   * @deprecated a Box is already boxed — chain on it directly. Handed a
-   * Result Box, `box` throws a `TypeError`.
+   * @deprecated a Box is already boxed — chain on it directly. Handed an
+   * instance that carries the Result Box's private field, `box` throws a
+   * `TypeError`; a Proxy around one carries no such field and is held as
+   * a value.
    */
   static box(value: ResultBox<unknown>): never
   /**
@@ -198,8 +200,9 @@ class ResultBox<R> {
   }
 
   /**
-   * Boxes a `Maybe`, holding a `Just` as a `Success` and a `Nothing` as a
-   * `Failure` of the supplied error — the counterpart of
+   * Boxes a `Maybe`, replacing `undefined` with the supplied error and
+   * otherwise holding the value as {@link from} would, so a `Just` that
+   * holds an `Error` is held as a `Failure` — the counterpart of
    * `result/fromMaybe`, applied at once, never curried.
    */
   static fromMaybe<T, E extends Error>(
@@ -255,9 +258,12 @@ class ResultBox<R> {
     parts: Parts,
     ...build: [] | [(parts: never) => unknown]
   ): unknown {
-    /* Forwarded with its arity, which `collect` checks. */
+    /* Forwarded with its arity, which `collect` checks, and without a
+       spread, which would run the replaceable array iterator. */
     const forward: (parts: Parts, ...build: unknown[]) => unknown = collect
-    return new ResultBox(forward(parts, ...build))
+    return new ResultBox(
+      build.length === 0 ? forward(parts) : forward(parts, build[0]),
+    )
   }
 
   /**
