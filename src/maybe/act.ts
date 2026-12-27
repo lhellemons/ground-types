@@ -30,10 +30,18 @@ import type { NotAPromise } from '../result/index.js'
  * assignment), in both forms. The applied form returns it typed
  * `undefined`, and `act`'s `fn` must then accept `undefined`.
  */
-export function act<R extends NotAPromise<R>, T = never>(
+export function act<R extends NotAPromise<R>>(
+  fn: (value: undefined) => R,
+  value: undefined,
+): undefined
+export function act<R extends NotAPromise<R>, T>(
   fn: (value: NoInfer<T> | undefined) => R,
   value: T | undefined,
-): T | undefined
+): Maybe<T>
+export function act<R extends NotAPromise<R>, T>(
+  fn: (value: Maybe<T>) => R,
+  value: Maybe<T>,
+): Maybe<T>
 export function act<A, R extends NotAPromise<R>>(
   fn: (value: A) => R,
 ): <V extends A>(value: V) => V
@@ -59,10 +67,14 @@ export function act<T, R extends NotAPromise<R>>(
  * Curryable: supply `value` to apply now, or omit it for a Mapper — decided
  * by arity, never by inspecting the value (see docs/adr/0003-currying.md).
  */
-export function ifJust<A, R extends NotAPromise<R>, V extends A | undefined>(
+export function ifJust<A, R extends NotAPromise<R>>(
   fn: (value: A) => R,
-  value: V,
-): V | undefined
+  value: undefined,
+): undefined
+export function ifJust<A, R extends NotAPromise<R>, T extends A>(
+  fn: (value: A) => R,
+  value: T | undefined,
+): Maybe<T>
 export function ifJust<A, R extends NotAPromise<R>>(
   fn: (value: A) => R,
 ): <V extends A | undefined>(value: V) => V
@@ -91,10 +103,14 @@ export function ifJust<T, R extends NotAPromise<R>>(
  * Curryable: supply `value` to apply now, or omit it for a Mapper — decided
  * by arity, never by inspecting the value (see docs/adr/0003-currying.md).
  */
-export function ifNothing<R extends NotAPromise<R>, T = never>(
+export function ifNothing<R extends NotAPromise<R>>(
+  fn: () => R,
+  value: undefined,
+): undefined
+export function ifNothing<T, R extends NotAPromise<R>>(
   fn: () => R,
   value: T | undefined,
-): T | undefined
+): Maybe<T>
 export function ifNothing<R extends NotAPromise<R>>(
   fn: () => R,
 ): <V>(value: V) => V

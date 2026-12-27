@@ -18,6 +18,9 @@ interface User {
 }
 declare const find: (id: string) => User | undefined
 declare const log: (x: unknown) => void
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- pins how an any behaves
+declare const loose: any
+type MaybeUser = Maybe<User>
 
 describe('act', () => {
   it('applied: receives the whole Maybe, hands it back widened', () => {
@@ -129,6 +132,15 @@ describe('a known Nothing: an expression typed undefined alone (#232)', () => {
   })
 })
 
+describe('the escape hatch it replaces (#232)', () => {
+  it('naming T where the Mapper is applied no longer compiles: V is the whole type', () => {
+    const absent = nothing<User>()
+    // @ts-expect-error — <User> names the argument's type, and undefined is not a User
+    act(log)<User>(absent)
+    expectTypeOf(act(log)<MaybeUser>(absent)).toEqualTypeOf<MaybeUser>()
+  })
+})
+
 describe('a wide value (#232)', () => {
   const wide = null as unknown
 
@@ -202,5 +214,80 @@ describe('the synchronous-only rule', () => {
         void Promise.resolve(v)
       }, find('u')),
     ).toEqualTypeOf<Maybe<User>>()
+  })
+})
+
+describe('an ordinary Maybe and a narrow callback (#232)', () => {
+  it("act's callback receives the Nothing too, so it must accept undefined", () => {
+    // @ts-expect-error — the Maybe may be Nothing
+    act((u: User) => u.name, find('u'))
+    // @ts-expect-error — the same for the deferred form
+    act((u: User) => u.name)(find('u'))
+    expectTypeOf(
+      act((u: User | undefined) => u?.name, find('u')),
+    ).toEqualTypeOf<Maybe<User>>()
+  })
+})
+
+describe('an any (#232)', () => {
+  it('passes both forms of all three, handed back any', () => {
+    expectTypeOf(act(log, loose)).toBeAny()
+    expectTypeOf(act(log)(loose)).toBeAny()
+    expectTypeOf(ifJust(log, loose)).toBeAny()
+    expectTypeOf(ifJust(log)(loose)).toBeAny()
+    expectTypeOf(ifNothing(() => 0, loose)).toBeAny()
+    expectTypeOf(ifNothing(() => 0)(loose)).toBeAny()
+  })
+})
+
+describe('generic callers (#232)', () => {
+  it('the applied forms return Maybe<T> for an unresolved T', () => {
+    function acted<T>(x: T | undefined): Maybe<T> {
+      return act(log, x)
+    }
+    function whole<X>(m: Maybe<X>): Maybe<X> {
+      return act((_: Maybe<X>) => 0, m)
+    }
+    function justs<T>(x: T | undefined): Maybe<T> {
+      return ifJust(log, x)
+    }
+    function nothings<T>(x: T | undefined): Maybe<T> {
+      return ifNothing(() => 0, x)
+    }
+    expectTypeOf(acted<User>).returns.toEqualTypeOf<Maybe<User>>()
+    expectTypeOf(whole<User>).returns.toEqualTypeOf<Maybe<User>>()
+    expectTypeOf(justs<User>).returns.toEqualTypeOf<Maybe<User>>()
+    expectTypeOf(nothings<User>).returns.toEqualTypeOf<Maybe<User>>()
+  })
+
+  it('the deferred forms hand back the Maybe<T> they are applied to', () => {
+    function acted<T>(x: Maybe<T>): Maybe<T> {
+      return act(log)(x)
+    }
+    function justs<T>(x: Maybe<T>): Maybe<T> {
+      return ifJust(log)(x)
+    }
+    function nothings<T>(x: Maybe<T>): Maybe<T> {
+      return ifNothing(() => 0)(x)
+    }
+    expectTypeOf(acted<User>).returns.toEqualTypeOf<Maybe<User>>()
+    expectTypeOf(justs<User>).returns.toEqualTypeOf<Maybe<User>>()
+    expectTypeOf(nothings<User>).returns.toEqualTypeOf<Maybe<User>>()
+  })
+
+  it('refuses a callback that does not take the Nothing, over an unresolved T', () => {
+    function narrow<X>(m: Maybe<X>, f: (x: X) => void) {
+      // @ts-expect-error — act's callback receives the Nothing too
+      act(f, m)
+    }
+    expectTypeOf(narrow<User>).returns.toEqualTypeOf<void>()
+  })
+})
+
+describe('explicit type arguments (#232)', () => {
+  it('the applied ifNothing keeps its <T, R> order', () => {
+    expectTypeOf(ifNothing<number, string>(() => '', 1)).toEqualTypeOf<
+      Maybe<number>
+    >()
   })
 })
