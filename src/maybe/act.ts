@@ -21,25 +21,22 @@ import type { NotAPromise } from '../result/index.js'
  *
  * Curryable: supply `value` to apply now, or omit it for a Mapper — decided
  * by arity, never by inspecting the value (see docs/adr/0003-currying.md).
- * Unlike `map`'s, the unapplied form stays generic: `T` binds at the
- * eventual application, so one `act(log)` slots into chains over any
- * `Maybe`.
+ * Unlike `map`'s, the unapplied form stays generic: it takes any value
+ * `fn` takes and hands it back with its own type, so one `act(log)` slots
+ * into chains over any `Maybe`.
  *
- * In all three functions `T` is inferred, and an expression whose type is
- * `undefined` alone (`nothing<number>()`, or a `Maybe` variable narrowed to
- * it by assignment) can leave nothing to infer it from, as under a callback
- * that takes `unknown`. The unapplied form then refuses the value, and the
- * applied form returns it typed `never`. Pass `maybe<number>(undefined)`
- * instead, or name `T` where the Mapper is applied:
- * `act(log)<number>(missing)`.
+ * All three take a value typed `undefined` alone, a known `Nothing`
+ * (`nothing<number>()`, or a `Maybe` variable narrowed to it by
+ * assignment), in both forms. The applied form returns it typed
+ * `undefined`, and `act`'s `fn` must then accept `undefined`.
  */
-export function act<R extends NotAPromise<R>, T>(
-  fn: (value: Maybe<T>) => R,
+export function act<R extends NotAPromise<R>, T = never>(
+  fn: (value: NoInfer<T> | undefined) => R,
   value: T | undefined,
-): Maybe<T>
+): T | undefined
 export function act<A, R extends NotAPromise<R>>(
   fn: (value: A) => R,
-): <T>(value: Maybe<T> & A) => Maybe<T>
+): <V extends A>(value: V) => V
 export function act<T, R extends NotAPromise<R>>(
   fn: (value: Maybe<T>) => R,
   ...value: [] | [Maybe<T>]
@@ -55,19 +52,20 @@ export function act<T, R extends NotAPromise<R>>(
 
 /**
  * Acts only when the value is a `Just`, receiving it — otherwise the
- * `Nothing` passes through untouched and `fn` never runs. See {@link act}
- * for the family's contract, and CONTEXT.md's Act entry.
+ * `Nothing` passes through untouched and `fn` never runs, so on a known
+ * `Nothing` any `fn` is accepted. See {@link act} for the family's
+ * contract, and CONTEXT.md's Act entry.
  *
  * Curryable: supply `value` to apply now, or omit it for a Mapper — decided
  * by arity, never by inspecting the value (see docs/adr/0003-currying.md).
  */
-export function ifJust<A, R extends NotAPromise<R>, T extends A>(
+export function ifJust<A, R extends NotAPromise<R>, V extends A | undefined>(
   fn: (value: A) => R,
-  value: T | undefined,
-): Maybe<T>
+  value: V,
+): V | undefined
 export function ifJust<A, R extends NotAPromise<R>>(
   fn: (value: A) => R,
-): <T extends A>(value: Maybe<T>) => Maybe<T>
+): <V extends A | undefined>(value: V) => V
 export function ifJust<T, R extends NotAPromise<R>>(
   fn: (value: Just<T>) => R,
   ...value: [] | [Maybe<T>]
@@ -93,13 +91,13 @@ export function ifJust<T, R extends NotAPromise<R>>(
  * Curryable: supply `value` to apply now, or omit it for a Mapper — decided
  * by arity, never by inspecting the value (see docs/adr/0003-currying.md).
  */
-export function ifNothing<T, R extends NotAPromise<R>>(
+export function ifNothing<R extends NotAPromise<R>, T = never>(
   fn: () => R,
   value: T | undefined,
-): Maybe<T>
+): T | undefined
 export function ifNothing<R extends NotAPromise<R>>(
   fn: () => R,
-): <T>(value: Maybe<T>) => Maybe<T>
+): <V>(value: V) => V
 export function ifNothing<T, R extends NotAPromise<R>>(
   fn: () => R,
   ...value: [] | [Maybe<T>]

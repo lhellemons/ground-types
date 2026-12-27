@@ -486,6 +486,11 @@ of shipping.
     `orElse` or `fallback`**, whatever its `T`: `orElse` takes `never`,
     and only a `fallback` callback that produces no value (one that
     throws) compiles (the 2026-12-20 amendment below).
+12. **A Maybe Box holds a known `Nothing` where its free counterpart
+    returns `never`**: `Maybe.from(undefined)`, `Maybe.just(undefined)`
+    and `Maybe.fromNullable(null)` hold `undefined`, while `maybe`,
+    `just` and `fromNullable` type the same calls `never` (the
+    2026-12-27 amendment below).
 
 ## Amendments
 
@@ -748,3 +753,77 @@ dead code work.
 `Result.fromMaybe` delegates to the bridge `result/fromMaybe`, whose
 `=== undefined` check stays inlined, so the Box modules keep the
 no-runtime-cycle convention under "No cross-Box members".
+
+### 2026-12-27 — The Maybe Box and act family type a wide or known-absent value (#232)
+
+The owner settled both questions through the question tool. Before this,
+the Maybe Box and the `/maybe` act family got two kinds of value wrong,
+and each mistake could give a narrowing that was not true.
+
+**A wide value.** `Maybe<unknown>` is `unknown`, so `Mapped` found no
+`Nothing` arm in it: `Maybe.from(v).map(() => 'x')` held a `string` for
+`v: unknown` and returned `undefined` when `v` was `undefined`, and
+`isNothing()` narrowed the Box to one holding `never`. The factories,
+and `map` and `andThen` for a wide callback return, now hold an
+`unknown` in its split form, `{} | null | undefined`, the same set of
+values. The Box then tracks its arms as it does for any other type:
+`map` holds `string | undefined`, as the free `map` returns, and after
+`orElse`, `assertJust` or `isJust()` the Box holds `{} | null` and maps
+to exactly `string`. `Maybe.nothing()` without a `T` holds the split form
+too. The cost is the spelling: `.value` and `unbox()` show
+`{} | null | undefined` where they showed `unknown`, and the two are
+mutually assignable. The declined alternative found the arm with
+`undefined extends R` in `Mapped` alone. It was simpler, but a wide
+value known to be present would then map to `U | undefined`, because
+`Just<unknown>` is `unknown`.
+
+A held `any` stays `any`, so its callbacks receive `any` as the free
+`map`'s do, and `Mapped` finds the arm with `undefined extends R`, so
+`Maybe.from(anyValue).map(() => 'x')` holds `string | undefined` where
+it held `any`. Splitting `any` too was declined: `.map((x) => x.foo)`
+would stop compiling, which the free `map` accepts.
+
+**A value known to be absent.** `Maybe<T>` is `never` when `T` holds
+nothing but `undefined`, so `Maybe.from(undefined)`,
+`Maybe.just(undefined)` and `Maybe.fromNullable(null)` held `never`, and
+so did the applied `act(fn, nothing<number>())`. A `never` accepts any
+callback: `act((n: number) => n.toFixed(), …)` compiled and threw a
+`TypeError`. These factories now hold `undefined`, a known `Nothing`,
+the same state `isNothing()` narrows a Box to, so `act`'s callback must
+accept `undefined`, the `map` and `ifJust` callbacks receive `never`
+(wart 4), and `orElse` stays uncallable, as it was. `Maybe.nothing<T>()`
+is still the way to name the type. Refusing these calls at compile
+time was declined.
+
+The act family takes a value typed `undefined` alone in both forms.
+`act`'s callback must accept `undefined`, `ifJust`'s never runs, so any
+callback is accepted, and the applied forms return the value typed
+`undefined`. The unapplied forms take the shape the 2026-12-23
+amendment gave `result/act`: `act(fn)` returns
+`<V extends A>(value: V) => V`, `ifJust(fn)` returns
+`<V extends A | undefined>(value: V) => V`, and `ifNothing(fn)` returns
+`<V>(value: V) => V`. Each hands back the type it is applied to, which
+is never wider than the `Maybe<T>` it returned before, and
+`pipe(find(id), act(log), map(…))` keeps its type. Before, the unapplied
+forms refused a bare `Nothing`, though `map(f)` takes one. The escape
+hatch documented for that, `act(log)<User>(absent)`, no longer compiles:
+`<User>` now names the argument's whole type, and the hatch is no longer
+needed. The applied forms still widen a known-present value to its
+`Maybe`. Refusing a bare `Nothing` in both forms, with
+`maybe<User>(undefined)` as the way in, was declined.
+
+**Parity, one exception.** The free `maybe(undefined)`,
+`just(undefined)` and `fromNullable(null)` are still typed `never`, so
+for these calls the Box holds a type wider than its counterpart
+returns. The parity rule asks for the counterpart's type or a narrowing
+of it, but `never` is a false narrowing here: each call returns
+`undefined`. Recorded as wart 12, until the free functions are settled
+on their own.
+
+**The Result side needs neither change.** `Result.from(v)` for
+`v: unknown` maps to `Result<string, Error>`, a Box holding only a
+`Failure` holds a real type, so `act((n: number) => …)` is refused on
+it, and the unapplied `result/act` already takes a `Failure` alone.
+
+The pins are in `src/maybe/box.test-d.ts` and
+`src/maybe/act.test-d.ts`. The run time is unchanged.

@@ -8,8 +8,9 @@ import type { Maybe } from './index.js'
  * Pins the act family's signatures on `/maybe` (#50): callbacks generic
  * over `R extends NotAPromise<R>` with returns discarded, thenables a
  * worded compile error, returns widened to `Maybe<T>`, and — unlike
- * `map`/`andThen` — deferred-generic unapplied forms, so a wide callback
- * (every logger) does not collapse a pipe chain.
+ * `map`/`andThen` — deferred-generic unapplied forms that hand back the
+ * type they are applied to, so a wide callback (every logger) does not
+ * collapse a pipe chain.
  */
 
 interface User {
@@ -85,41 +86,84 @@ describe('ifNothing', () => {
   })
 })
 
-describe('an expression typed undefined alone', () => {
+describe('a known Nothing: an expression typed undefined alone (#232)', () => {
   const absent = nothing<User>()
 
-  it('is refused by the deferred forms under a wide callback, with T left to infer', () => {
-    // @ts-expect-error — pass maybe<User>(undefined), or name T
-    act(log)(absent)
-    // @ts-expect-error — pass maybe<User>(undefined), or name T
-    ifJust(log)(absent)
-    // @ts-expect-error — pass maybe<User>(undefined), or name T
-    ifNothing(() => 0)(absent)
-  })
-
-  it('comes back typed never from the applied forms under a wide callback', () => {
-    expectTypeOf(act(log, absent)).toEqualTypeOf<never>()
-    expectTypeOf(ifJust(log, absent)).toEqualTypeOf<never>()
-    expectTypeOf(ifNothing(() => 0, absent)).toEqualTypeOf<never>()
+  it('passes both forms of all three, handed back typed undefined', () => {
+    expectTypeOf(act(log)(absent)).toEqualTypeOf<undefined>()
+    expectTypeOf(act(log, absent)).toEqualTypeOf<undefined>()
+    expectTypeOf(ifJust(log)(absent)).toEqualTypeOf<undefined>()
+    expectTypeOf(ifJust(log, absent)).toEqualTypeOf<undefined>()
+    expectTypeOf(ifNothing(() => 0)(absent)).toEqualTypeOf<undefined>()
+    expectTypeOf(ifNothing(() => 0, absent)).toEqualTypeOf<undefined>()
   })
 
   it('includes a variable annotated Maybe but narrowed by its assignment', () => {
     const missing: Maybe<User> = undefined
-    // @ts-expect-error — the annotation does not survive the narrowing
-    act(log)(missing)
-    expectTypeOf(act(log, missing)).toEqualTypeOf<never>()
+    expectTypeOf(act(log)(missing)).toEqualTypeOf<undefined>()
+    expectTypeOf(act(log, missing)).toEqualTypeOf<undefined>()
   })
 
-  it('passes the deferred forms once T is named at the application', () => {
-    expectTypeOf(act(log)<User>(absent)).toEqualTypeOf<Maybe<User>>()
-    expectTypeOf(ifJust(log)<User>(absent)).toEqualTypeOf<Maybe<User>>()
-    expectTypeOf(ifNothing(() => 0)<User>(absent)).toEqualTypeOf<Maybe<User>>()
+  it("act's callback receives it, so it must accept undefined, in both forms", () => {
+    // @ts-expect-error — fn receives the Nothing, undefined
+    act((n: number) => n.toFixed(), nothing<number>())
+    // @ts-expect-error — the same for a bare undefined
+    act((n: number) => n.toFixed(), undefined)
+    // @ts-expect-error — and for the deferred form
+    act((n: number) => n.toFixed())(nothing<number>())
+    expectTypeOf(
+      act((n: number | undefined) => n?.toFixed(), nothing<number>()),
+    ).toEqualTypeOf<undefined>()
   })
 
-  it('passes ifJust when the callback names the type', () => {
+  it("ifJust's callback never runs on it, so any callback is accepted", () => {
     const greet = (u: User) => u.name
-    expectTypeOf(ifJust(greet, absent)).toEqualTypeOf<Maybe<User>>()
-    expectTypeOf(ifJust(greet)(absent)).toEqualTypeOf<Maybe<User>>()
+    expectTypeOf(ifJust(greet, absent)).toEqualTypeOf<undefined>()
+    expectTypeOf(ifJust(greet)(absent)).toEqualTypeOf<undefined>()
+  })
+
+  it('takes it as map(f) does', () => {
+    expectTypeOf(map((u: User) => u.name)(absent)).toEqualTypeOf<
+      Maybe<string>
+    >()
+  })
+})
+
+describe('a wide value (#232)', () => {
+  const wide = null as unknown
+
+  it('passes both forms, handed back wide', () => {
+    expectTypeOf(act(log, wide)).toEqualTypeOf<unknown>()
+    expectTypeOf(act(log)(wide)).toEqualTypeOf<unknown>()
+    expectTypeOf(ifJust(log, wide)).toEqualTypeOf<unknown>()
+    expectTypeOf(ifJust(log)(wide)).toEqualTypeOf<unknown>()
+    expectTypeOf(ifNothing(() => 0, wide)).toEqualTypeOf<unknown>()
+    expectTypeOf(ifNothing(() => 0)(wide)).toEqualTypeOf<unknown>()
+  })
+
+  it('refuses a callback narrower than the value, in both forms', () => {
+    // @ts-expect-error — act's fn receives the whole wide value
+    act((u: User | undefined) => u, wide)
+    // @ts-expect-error — the same for the deferred form
+    act((u: User | undefined) => u)(wide)
+    // @ts-expect-error — ifJust's fn receives a Just that may be anything
+    ifJust((u: User) => u.name, wide)
+    // @ts-expect-error — the same for the deferred form
+    ifJust((u: User) => u.name)(wide)
+  })
+})
+
+describe('a known-present value (#232)', () => {
+  const user: User = { name: 'Ada' }
+  const greet = (u: User) => u.name
+
+  it('the applied forms widen it to a Maybe; the deferred forms hand it back as is', () => {
+    expectTypeOf(act(log, user)).toEqualTypeOf<Maybe<User>>()
+    expectTypeOf(act(log)(user)).toEqualTypeOf<User>()
+    expectTypeOf(ifJust(greet, user)).toEqualTypeOf<Maybe<User>>()
+    expectTypeOf(ifJust(greet)(user)).toEqualTypeOf<User>()
+    expectTypeOf(ifNothing(() => 0, user)).toEqualTypeOf<Maybe<User>>()
+    expectTypeOf(ifNothing(() => 0)(user)).toEqualTypeOf<User>()
   })
 })
 

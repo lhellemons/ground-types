@@ -36,13 +36,39 @@ export type Maybe<T> = import('./index.js').Maybe<T>
 type Present<R> = Just<Exclude<R, undefined>>
 
 /**
- * What `map`/`andThen` hold afterwards: the callback's return joined with
- * whatever `Nothing` arm the input still had — so mapping a Box known to
- * hold a `Just` adds no `Nothing` arm of its own.
+ * A held type with its arms spelled out: `unknown` becomes
+ * `{} | null | undefined`, the same set of values, so the Box can tell the
+ * `Just` arm from the `Nothing` arm. `any` stays `any`.
+ */
+type Split<T> = unknown extends T
+  ? 0 extends 1 & T
+    ? T
+    : NonNullable<unknown> | null | undefined
+  : T
+
+/**
+ * What a factory holds for a `Maybe<T>`: `Maybe<T>`, with a wide `T`
+ * {@link Split}, and a value known to be absent held as `undefined`, a
+ * known `Nothing`, where `Maybe<T>` would be `never`.
+ */
+type HeldMaybe<T> = [Exclude<T, undefined>] extends [never]
+  ? undefined
+  : Maybe<Split<T>>
+
+/** What `just` holds: {@link HeldMaybe}'s rules over `Just<T>`. */
+type HeldJust<T> = [Exclude<T, undefined>] extends [never]
+  ? undefined
+  : Just<Split<T>>
+
+/**
+ * What `map`/`andThen` hold afterwards: the callback's return, a wide one
+ * {@link Split}, joined with whatever `Nothing` arm the input still had —
+ * so mapping a Box known to hold a `Just` adds no `Nothing` arm of its
+ * own, and mapping a held `any` keeps one.
  */
 type Mapped<R, U> = [Exclude<R, undefined>] extends [never]
   ? Nothing<U>
-  : U | Extract<R, undefined>
+  : Split<U> | (undefined extends R ? undefined : never)
 
 /**
  * The Maybe Box: a transient chain builder over an unboxed `Maybe` (see
@@ -67,9 +93,13 @@ class MaybeBox<R> {
     return this.#held as Maybe<Exclude<R, undefined>>
   }
 
-  /** Boxes a possibly-absent value: the counterpart of `maybe()`. */
-  static from<T>(value: T | undefined): MaybeBox<Maybe<T>> {
-    return new MaybeBox(maybe(value))
+  /**
+   * Boxes a possibly-absent value: the counterpart of `maybe()`. An
+   * `unknown` value is held as `{} | null | undefined`, and one typed
+   * `undefined` alone as a known `Nothing`.
+   */
+  static from<T>(value: T | undefined): MaybeBox<HeldMaybe<T>> {
+    return new MaybeBox(maybe(value) as HeldMaybe<T>)
   }
 
   /**
@@ -78,22 +108,23 @@ class MaybeBox<R> {
    */
   static fromNullable<T>(
     value: T | null | undefined,
-  ): MaybeBox<Maybe<NonNullable<T>>> {
-    return new MaybeBox(fromNullable(value))
+  ): MaybeBox<HeldMaybe<NonNullable<T>>> {
+    return new MaybeBox(fromNullable(value) as HeldMaybe<NonNullable<T>>)
   }
 
   /** Boxes a known-present value as a `Just` — the counterpart of `just`. */
-  static just<T>(value: T): MaybeBox<Just<T>> {
-    return new MaybeBox(just(value))
+  static just<T>(value: T): MaybeBox<HeldJust<T>> {
+    return new MaybeBox(just(value) as HeldJust<T>)
   }
 
   /**
    * Boxes the absent case for a given `T`. Holds `Maybe<T>`, not
    * `Nothing<T>` — `Nothing<T>` erases its `T`, which would leave
-   * `orElse`/`fallback` uncallable on the result.
+   * `orElse`/`fallback` uncallable on the result. Without a `T` it holds
+   * `{} | null | undefined`.
    */
-  static nothing<T>(): MaybeBox<Maybe<T>> {
-    return new MaybeBox<Maybe<T>>(nothing<T>())
+  static nothing<T>(): MaybeBox<HeldMaybe<T>> {
+    return new MaybeBox<HeldMaybe<T>>(nothing<T>() as HeldMaybe<T>)
   }
 
   /**
@@ -105,8 +136,8 @@ class MaybeBox<R> {
    */
   static fromResult<T, E extends Error = Error>(
     value: Result<T, E>,
-  ): MaybeBox<Maybe<T>> {
-    return new MaybeBox(fromResult(value))
+  ): MaybeBox<HeldMaybe<T>> {
+    return new MaybeBox(fromResult(value) as HeldMaybe<T>)
   }
 
   /** @deprecated `isJust` asks about a value, not a Box — use `box.isJust()`. */

@@ -18,6 +18,11 @@ interface User {
 declare const find: (id: string) => User | undefined
 declare const user: User
 declare const log: (x: unknown) => void
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- pins how a held any behaves
+declare const loose: any
+
+/** `unknown` with its arms spelled out, as the Box holds it (#232). */
+type SplitUnknown = NonNullable<unknown> | null | undefined
 
 describe('ways in and the held type', () => {
   it('from boxes a possibly-absent value, tracking both arms', () => {
@@ -256,6 +261,115 @@ describe('parity with the /maybe functions', () => {
     expectTypeOf(Maybe.just(user).map(step).unbox()).toEqualTypeOf<
       string | undefined
     >()
+  })
+})
+
+describe('a wide held value (#232)', () => {
+  const wide = null as unknown
+
+  it('an unknown is held split, so its Nothing arm survives a map', () => {
+    expectTypeOf(Maybe.from(wide).value).toEqualTypeOf<SplitUnknown>()
+    expectTypeOf(Maybe.from(wide).map(() => 'x').value).toEqualTypeOf<
+      MaybeIndex<string>
+    >()
+    expectTypeOf(Maybe.from(wide).andThen(() => 'x').value).toEqualTypeOf<
+      MaybeIndex<string>
+    >()
+    expectTypeOf(Maybe.nothing().value).toEqualTypeOf<SplitUnknown>()
+    expectTypeOf(
+      Maybe.fromResult(null as unknown as Result<unknown>).value,
+    ).toEqualTypeOf<SplitUnknown>()
+  })
+
+  it('it matches the free map, which keeps the arm', () => {
+    expectTypeOf(
+      Maybe.from(wide)
+        .map(() => 'x')
+        .unbox(),
+    ).toEqualTypeOf(free.map(() => 'x', free.maybe(wide)))
+  })
+
+  it("known present, a wide value maps to exactly the callback's return", () => {
+    expectTypeOf(
+      Maybe.from(wide)
+        .orElse(1)
+        .map(() => 'x').value,
+    ).toEqualTypeOf<string>()
+    expectTypeOf(
+      Maybe.from(wide)
+        .assertJust()
+        .map(() => 'x').value,
+    ).toEqualTypeOf<string>()
+    expectTypeOf(Maybe.just(wide).map(() => 'x').value).toEqualTypeOf<string>()
+    const box = Maybe.from(wide)
+    if (box.isJust()) {
+      expectTypeOf(box.value).toEqualTypeOf<NonNullable<unknown> | null>()
+      expectTypeOf(box.map(() => 'x').value).toEqualTypeOf<string>()
+    }
+  })
+
+  it('isNothing narrows it to a known Nothing, not to never', () => {
+    const box = Maybe.from(wide)
+    if (box.isNothing()) {
+      expectTypeOf(box.value).toEqualTypeOf<undefined>()
+    }
+  })
+
+  it('a wide return is held split, keeping the Nothing it may be', () => {
+    expectTypeOf(
+      Maybe.just(user).map(() => wide).value,
+    ).toEqualTypeOf<SplitUnknown>()
+  })
+
+  it('an any stays any for the callbacks, and a map keeps the Nothing arm', () => {
+    expectTypeOf(Maybe.from(loose).value).toBeAny()
+    Maybe.from(loose).map((x) => {
+      expectTypeOf(x).toBeAny()
+    })
+    expectTypeOf(Maybe.from(loose).map(() => 'x').value).toEqualTypeOf<
+      MaybeIndex<string>
+    >()
+    expectTypeOf(
+      Maybe.from(loose)
+        .orElse(1)
+        .map(() => 'x').value,
+    ).toEqualTypeOf<MaybeIndex<string>>()
+  })
+})
+
+describe('a value known to be absent (#232)', () => {
+  it('the ways in hold a known Nothing, undefined, not never', () => {
+    expectTypeOf(Maybe.from(undefined).value).toEqualTypeOf<undefined>()
+    expectTypeOf(Maybe.just(undefined).value).toEqualTypeOf<undefined>()
+    expectTypeOf(Maybe.fromNullable(null).value).toEqualTypeOf<undefined>()
+    expectTypeOf(
+      Maybe.fromResult(null as unknown as Result<undefined, TypeError>).value,
+    ).toEqualTypeOf<undefined>()
+    expectTypeOf(Maybe.from(undefined).unbox()).toEqualTypeOf<undefined>()
+  })
+
+  it('act receives it, so its callback must accept undefined', () => {
+    // @ts-expect-error — act's callback receives the Nothing
+    Maybe.from(undefined).act((n: number) => n.toFixed())
+    // @ts-expect-error — the same after just
+    Maybe.just(undefined).act((n: number) => n.toFixed())
+    // @ts-expect-error — and after fromNullable
+    Maybe.fromNullable(null).act((n: number) => n.toFixed())
+    expectTypeOf(
+      Maybe.from(undefined).act(log).value,
+    ).toEqualTypeOf<undefined>()
+  })
+
+  it('it is the Box isNothing narrows to, and maps to a known Nothing', () => {
+    expectTypeOf(
+      Maybe.from(undefined).map((): string => 'x').value,
+    ).toEqualTypeOf<Nothing<string>>()
+  })
+
+  it('the free functions still type it never: the Box holds what runs (ADR 0005, 2026-12-27)', () => {
+    expectTypeOf(free.maybe(undefined)).toEqualTypeOf<never>()
+    expectTypeOf(free.just(undefined)).toEqualTypeOf<never>()
+    expectTypeOf(free.fromNullable(null)).toEqualTypeOf<never>()
   })
 })
 
