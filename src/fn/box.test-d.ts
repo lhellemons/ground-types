@@ -1,6 +1,6 @@
 import { describe, expectTypeOf, it } from 'vitest'
 import { Fn } from './box.js'
-import type { NotAsync, UnaryInput } from './box.js'
+import type { NotAsync, TakesOneArgument } from './box.js'
 import * as free from './index.js'
 import type { Fn as FnIndex, Mapper } from './index.js'
 import { catchOnly, tryCatch } from '../result/index.js'
@@ -31,6 +31,9 @@ declare const fetchCount: (s: string) => Promise<number>
 
 declare class HandledError extends Error {
   readonly kind: 'handled'
+}
+declare class RefusedError extends Error {
+  readonly kind: 'refused'
 }
 
 describe('pipe: appends left to right, any arity', () => {
@@ -72,7 +75,7 @@ describe('pipe: appends left to right, any arity', () => {
   })
 })
 
-describe('compose: prepends right to left, unary subjects only', () => {
+describe('compose: prepends right to left, one-argument subjects only', () => {
   it('the prepended step runs first', () => {
     expectTypeOf(
       Fn.from(getName)
@@ -148,6 +151,20 @@ describe('tryCatch: the synchronous lift, as a chaining member (#44)', () => {
     >()
   })
 
+  it('an Error the subject returns joins the error type, at parity', () => {
+    const mayReturnOne = null as unknown as (s: string) => number | RefusedError
+    const parse = null as unknown as (s: string) => Result<number, RefusedError>
+    const handler = (): HandledError => new HandledError()
+    const lifted = Fn.from(mayReturnOne).tryCatch(handler)
+    expectTypeOf(lifted.apply('7')).toEqualTypeOf<
+      Result<number | RefusedError, HandledError | RefusedError>
+    >()
+    expectTypeOf(lifted.unbox()).toEqualTypeOf(tryCatch(mayReturnOne, handler))
+    expectTypeOf(Fn.from(parse).tryCatch(handler).unbox()).toEqualTypeOf(
+      tryCatch(parse, handler),
+    )
+  })
+
   it('the lift chains — it is a clause-2 member, not a terminal', () => {
     expectTypeOf(
       Fn.from(parseCount)
@@ -170,7 +187,7 @@ describe('terminals', () => {
 })
 
 describe('what must not compile', () => {
-  it("compose rejects an n-ary subject, by UnaryInput's message", () => {
+  it("compose rejects an n-ary subject, by TakesOneArgument's message", () => {
     // @ts-expect-error — prepending replaces the whole parameter list
     Fn.from(add).compose(parseId)
   })
@@ -253,13 +270,101 @@ describe('parity with the free functions', () => {
 })
 
 describe('the documented limits of the gates', () => {
-  it('compose refuses a subject without exactly one required parameter', () => {
-    const nullary = () => 0
+  it('compose takes any subject one argument can call', () => {
     const optional = (n?: number) => n
-    // @ts-expect-error — takes nothing, so there is no input to produce
+    const trailing = (n: number, radix?: number) => n.toString(radix)
+    const rest = (...ns: number[]) => ns.length
+    expectTypeOf(
+      Fn.from(optional).compose(parseCount).apply('7'),
+    ).toEqualTypeOf<number | undefined>()
+    expectTypeOf(
+      Fn.from(trailing).compose(parseCount).apply('7'),
+    ).toEqualTypeOf<string>()
+    expectTypeOf(
+      Fn.from(rest).compose(parseCount).apply('7'),
+    ).toEqualTypeOf<number>()
+  })
+
+  it('compose refuses a subject that takes nothing', () => {
+    const nullary = () => 0
+    // @ts-expect-error — the step's return would be discarded
     Fn.from(nullary).compose(parseCount)
-    // @ts-expect-error — an optional parameter is not exactly one
-    Fn.from(optional).compose(parseCount)
+  })
+
+  it("a step that returns the gate's own message does not open it", () => {
+    const step = null as unknown as (s: string) => TakesOneArgument<typeof add>
+    // @ts-expect-error — add still takes two arguments
+    Fn.from(add).compose(step)
+  })
+
+  it('a union of functions takes what every member accepts', () => {
+    const disjoint = null as unknown as
+      ((s: string) => string) | ((n: number) => string)
+    const overlapping = null as unknown as
+      ((s: string) => string) | ((x: string | number) => number)
+    // @ts-expect-error — the function held may be the number one
+    Fn.from(disjoint).apply('foo')
+    // @ts-expect-error — the function held may be the string one
+    Fn.from(disjoint).apply(1)
+    // @ts-expect-error — nor can a step produce its input
+    Fn.from(disjoint).compose(parseCount)
+    expectTypeOf(Fn.from(overlapping).apply('foo')).toEqualTypeOf<
+      string | number
+    >()
+    // @ts-expect-error — only one member takes a number
+    Fn.from(overlapping).apply(1)
+    Fn.from(disjoint)
+      .pipe(upper)
+      .tryCatch()
+      // @ts-expect-error — a chain keeps the parameter list it started with
+      .apply('foo')
+  })
+
+  it('a union whose lists differ in length cannot be applied', () => {
+    const mixed = null as unknown as
+      ((a: string) => string) | ((a: string, b: number) => string)
+    // @ts-expect-error — stricter than a direct call, which takes ('a', 1)
+    Fn.from(mixed).apply('a', 1)
+    // @ts-expect-error — one member needs its second argument
+    Fn.from(mixed).apply('a')
+  })
+
+  it('of an overloaded function it sees the last overload only', () => {
+    const overloaded = null as unknown as {
+      (a: 'special'): 1
+      (a: string): 2
+    }
+    // Returns 1 at run time: the call selects the first overload.
+    expectTypeOf(Fn.from(overloaded).apply('special')).toEqualTypeOf<2>()
+    expectTypeOf(
+      Fn.from((_: void) => overloaded('special')).apply(),
+    ).toEqualTypeOf<1>()
+  })
+
+  it('from refuses a function that declares the this it needs', () => {
+    class Owner {
+      suffix = '!'
+      read(this: Owner, s: string): string {
+        return s + this.suffix
+      }
+      undeclared(s: string): string {
+        return s + this.suffix
+      }
+    }
+    const owner = new Owner()
+    // eslint-disable-next-line @typescript-eslint/unbound-method -- the case
+    const { read } = owner
+    // @ts-expect-error — the Box calls it without its receiver
+    Fn.from(read)
+    expectTypeOf(
+      Fn.from(owner.read.bind(owner)).apply('a'),
+    ).toEqualTypeOf<string>()
+    // Compiles, and fails when applied: the types do not show its receiver.
+    // eslint-disable-next-line @typescript-eslint/unbound-method -- the point
+    Fn.from(owner.undeclared)
+    Fn.from(function (this: void, s: string) {
+      return s
+    }).apply('a')
   })
 
   it('tryCatch takes no list of error classes, and no explicit undefined', () => {
@@ -269,27 +374,37 @@ describe('the documented limits of the gates', () => {
     Fn.from(parseCount).tryCatch(undefined)
   })
 
-  it('tryCatch does not refuse a generator function, as the free one does', () => {
+  it('tryCatch refuses a generator function, as the free one does', () => {
     const numbers = function* (): Generator<number> {
       yield 1
     }
-    expectTypeOf(Fn.from(numbers).tryCatch().apply()).toEqualTypeOf<
-      Result<Generator<number>, Error>
-    >()
-    // @ts-expect-error — NotAGenerator refuses it here
+    // @ts-expect-error — NotAGenerator: its body would run after the lift
+    Fn.from(numbers).tryCatch()
+    // @ts-expect-error — with a handler too
+    Fn.from(numbers).tryCatch(() => new HandledError())
+    // @ts-expect-error — NotAGenerator refuses it here as well
     tryCatch(numbers)
   })
 })
 
 describe('the worded gates, pinned by message string', () => {
-  it('UnaryInput resolves to the input type for a unary subject', () => {
-    expectTypeOf<UnaryInput<typeof upper>>().toEqualTypeOf<string>()
+  it('TakesOneArgument passes a subject one argument can call', () => {
+    expectTypeOf<TakesOneArgument<typeof upper>>().toEqualTypeOf<unknown>()
+    expectTypeOf<
+      TakesOneArgument<(n: number, radix?: number) => string>
+    >().toEqualTypeOf<unknown>()
   })
 
-  it('UnaryInput is the worded rejection for an n-ary subject', () => {
+  it('TakesOneArgument is the worded rejection for any other subject', () => {
     expectTypeOf<
-      UnaryInput<typeof add>
-    >().toEqualTypeOf<'compose prepends a step, replacing the whole parameter list — this function takes more than one argument; use .pipe to transform its return instead'>()
+      TakesOneArgument<typeof add>
+    >().toEqualTypeOf<'compose prepends a step, whose return is the only argument the held function gets — this function requires more than one; use .pipe to transform its return instead'>()
+    expectTypeOf<
+      TakesOneArgument<() => number>
+    >().toEqualTypeOf<'compose prepends a step, whose return is the only argument the held function gets — this function takes no argument, so it would be discarded'>()
+    expectTypeOf<
+      TakesOneArgument<(() => number) | ((s: string) => number)>
+    >().toEqualTypeOf<'compose prepends a step, whose return is the only argument the held function gets — the functions in this union share no parameter list; pick one before boxing it'>()
   })
 
   it('NotAsync passes a synchronous subject through', () => {

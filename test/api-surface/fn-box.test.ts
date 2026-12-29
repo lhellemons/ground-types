@@ -3,7 +3,7 @@ import * as fnBox from '../../src/fn/box.js'
 
 /**
  * Pins `/fn/box`'s runtime export names — the class binding and nothing
- * else; `UnaryInput` and `NotAsync` are type-only and so invisible here,
+ * else; `TakesOneArgument` and `NotAsync` are type-only and so invisible here,
  * pinned by message string in `src/fn/box.test-d.ts` instead.
  */
 describe('/fn/box runtime exports', () => {

@@ -1,5 +1,6 @@
 import type { AbortableCall, Call } from './types.js'
 import { AbortablePromise } from '../promise/index.js'
+import { invokeWith } from './invoke-with.js'
 
 /**
  * Lifts any {@link Call} into an {@link AbortableCall}, so its caller holds a
@@ -16,13 +17,16 @@ import { AbortablePromise } from '../promise/index.js'
  *
  * A Call that throws synchronously is caught and reported as a rejection:
  * an AbortableCall never throws at the call site.
+ *
+ * The lifted Call passes its input on as it was given: invoked with none, it
+ * invokes the Call with none.
  */
 export function abortable<O = void, I = void>(
   call: Call<O, I>,
 ): AbortableCall<O, I> {
-  return (input: I) => {
+  return (...input: [] | [I]) => {
     try {
-      return AbortablePromise.of(call(input))
+      return AbortablePromise.of(invokeWith(call, input))
     } catch (error) {
       // A synchronous throw becomes a rejection with the value thrown, verbatim
       // — wrapping a non-Error here would pre-empt `resultify`, which is where

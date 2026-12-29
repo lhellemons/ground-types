@@ -5,6 +5,19 @@ import { abortable } from './abortable.js'
 import type { Call } from './types.js'
 
 describe('abortable', () => {
+  it('passes its one input on as given, an absent one included', async () => {
+    const seen: unknown[][] = []
+    const lifted = abortable((...args: [input?: string | null]) => {
+      seen.push(args)
+    }) as (...args: unknown[]) => Promise<void>
+    await lifted()
+    await lifted(undefined)
+    await lifted(null)
+    await lifted('a')
+    await lifted('a', 1, ['a'])
+    expect(seen).toEqual([[], [undefined], [null], ['a'], ['a']])
+    expect(seen.map((args) => args.length)).toEqual([0, 1, 1, 1, 1])
+  })
   it('turns a Call that returns a non-promise into an AbortableCall that resolves with that same value', async () => {
     const call = () => 'value'
     await expect(abortable(call)()).resolves.toEqual('value')

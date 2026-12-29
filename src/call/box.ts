@@ -6,10 +6,13 @@
    meaning. See docs/adr/0005-box-classes.md. */
 
 import { abortable, resultify } from './index.js'
+import { invokeWith } from './invoke-with.js'
 import type { AbortableCall, AsyncCall } from './index.js'
 import type { Mapper } from '../fn/index.js'
 import type { AbortablePromise } from '../promise/index.js'
 import type { Result } from '../result/index.js'
+import type { ErrorOf, IsAny } from '../result/internal.js'
+import type { ParamsOf } from '../internal/params-of.js'
 
 /**
  * The unboxed type, under the capitalised name: `Call` written in type
@@ -22,34 +25,65 @@ export type Call<O = void, I = void> = import('./index.js').Call<O, I>
 /** Any Call at all — the constraint a boxed subject must satisfy. */
 type AnyCall = (input: never) => unknown
 
+/**
+ * What `from` takes: an {@link AnyCall} that can be called without a
+ * receiver. One that declares a `this` it needs is refused.
+ */
+type FreeStandingCall = (this: void, input: never) => unknown
+
 /** The held Call's output, whichever way it settles. */
 type OutputOf<R extends AnyCall> = Awaited<ReturnType<R>>
 
-/** The held Call's input. */
-type InputOf<R extends AnyCall> = Parameters<R>[0]
+/**
+ * The held Call's input: `void` for a function that takes nothing, and with
+ * `void` beside it for one whose input is optional, so that a lifted Call
+ * can be invoked without it too.
+ */
+type InputOf<R extends AnyCall> = [ParamsOf<R>] extends [never]
+  ? never
+  : ParamsOf<R> extends []
+    ? void
+    : [] extends ParamsOf<R>
+      ? ParamsOf<R>[0] | void
+      : ParamsOf<R>[0]
+
+/**
+ * What `invoke` takes: nothing for a held function that takes nothing, an
+ * optional input when the held function's is, and the input otherwise.
+ */
+type InvokeArgs<R extends AnyCall> = [ParamsOf<R>] extends [never]
+  ? [input: never]
+  : ParamsOf<R> extends []
+    ? []
+    : [] extends ParamsOf<R>
+      ? [input?: ParamsOf<R>[0]]
+      : [input: ParamsOf<R>[0]]
 
 /**
  * Closes the order that would silently discard an abort handle, surfacing
  * the diagnostic as a readable string: `resultify` builds its own plain
  * promise, so lifting an already-abortable Call would leave its caller no
  * handle to abort — invoke the Call and lift its promise with
- * `promise/resultify` instead. It judges the declared return type as a
- * whole: a Call declared to return `string | AbortablePromise<string>`, or
- * a plain `Promise` where it returns an `AbortablePromise`, passes, and
- * the handle is lost. Exported so its exact wording can be pinned by
- * type-level tests, like `NotAResult`/`NotAPromise`.
+ * `promise/resultify` instead. A Call that is abortable on some paths only,
+ * declared to return `string | AbortablePromise<string>`, is refused too; one
+ * that always throws passes. It judges the declared return type: a Call
+ * declared to return a plain `Promise`, `unknown` or `any` where it returns
+ * an `AbortablePromise` passes, and the handle is lost. Exported so its exact
+ * wording can be pinned by type-level tests, like `NotAResult`/`NotAPromise`.
  */
 export type NotAbortable<R extends AnyCall> =
-  ReturnType<R> extends AbortablePromise<unknown>
-    ? 'This Call is already abortable — resultify would discard the abort handle; invoke it and lift its promise with promise/resultify instead'
-    : unknown
+  IsAny<ReturnType<R>> extends true
+    ? unknown
+    : [Extract<ReturnType<R>, AbortablePromise<unknown>>] extends [never]
+      ? unknown
+      : 'This Call is already abortable — resultify would discard the abort handle; invoke it and lift its promise with promise/resultify instead'
 
 /**
  * The Call Box: a transient chain builder over a `Call` (see CONTEXT.md's
  * Box entry). Enter through the static factory, lift with
  * {@link resultify} and {@link abortable} — in that order; the other is a
- * compile error for a Call whose declared return type is an
- * `AbortablePromise` (see {@link NotAbortable}) — and leave through a
+ * compile error for a Call whose declared return type has an
+ * `AbortablePromise` in it (see {@link NotAbortable}) — and leave through a
  * terminal: `unbox()`, `.call`, or `invoke(input)`, which terminates by
  * running the held Call and hands back what it returns: an
  * `AbortablePromise` once lifted with {@link abortable}, a plain promise
@@ -73,8 +107,19 @@ class CallBox<R extends AnyCall> {
     return this.#held as unknown as Call<OutputOf<R>, InputOf<R>>
   }
 
-  /** Boxes a Call — synchronous-settling, asynchronous, or abortable. */
-  static from<C extends AnyCall>(call: C): CallBox<C> {
+  /**
+   * Boxes a Call — synchronous-settling, asynchronous, or abortable. It is
+   * called without a receiver, so one that declares the `this` it needs is
+   * refused: pass `owner.load.bind(owner)` or `(id: Id) => owner.load(id)`.
+   * Do the same for a method that uses `this` without declaring it, which the
+   * types cannot tell apart and which compiles.
+   *
+   * A union of Calls is held as one: it takes an input every member accepts,
+   * and cannot be invoked when one takes an input and another takes none. Of
+   * an overloaded function the types see the last overload only: box an arrow
+   * function that makes the one call you mean.
+   */
+  static from<C extends FreeStandingCall>(call: C): CallBox<C> {
     return new CallBox(call)
   }
 
@@ -97,7 +142,8 @@ class CallBox<R extends AnyCall> {
    * Lifts the held Call into an `AsyncCall` of a `Result` — the
    * counterpart of `call/resultify`. A value the held Call returns or
    * resolves with passes through as it is: a `Success`, unless it is an
-   * `Error`. Every failure, thrown or rejected, goes to `mapRejection`,
+   * `Error`, which joins the error type when the output type names it.
+   * Every failure, thrown or rejected, goes to `mapRejection`,
    * which decides what the lifted Call resolves with: `promise/fail` to
    * report a `Failure`, `promise/recoverWith` to substitute a default. The
    * lifted Call rejects when `mapRejection` throws or returns a thenable
@@ -107,19 +153,19 @@ class CallBox<R extends AnyCall> {
    */
   resultify<E extends Error = Error>(
     mapRejection: Mapper<unknown, Result<OutputOf<R>, E>> & NotAbortable<R>,
-  ): CallBox<AsyncCall<Result<OutputOf<R>, E>, InputOf<R>>> {
+  ): CallBox<
+    AsyncCall<Result<OutputOf<R>, E | ErrorOf<OutputOf<R>>>, InputOf<R>>
+  > {
     return new CallBox(resultify(mapRejection, this.#call))
   }
 
   /**
-   * Terminal: runs the held Call with its input. A Call that takes nothing
-   * is invoked as `invoke()` when typed as a `Call<O>`; one inferred from a
-   * function with no parameters (`() => Widget`) has an input of type
-   * `undefined`, and takes `invoke(undefined)`.
+   * Terminal: runs the held Call with its input, and with none when it takes
+   * nothing or its input is optional and left out. The held Call is then
+   * called with no argument, not with `undefined`.
    */
-  invoke(input: InputOf<R>): ReturnType<R> {
-    const call = this.#call
-    return call(input) as ReturnType<R>
+  invoke(...input: InvokeArgs<R>): ReturnType<R> {
+    return invokeWith(this.#call, input as [] | [InputOf<R>]) as ReturnType<R>
   }
 
   /** Terminal: hands back the held Call. */

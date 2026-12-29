@@ -363,6 +363,11 @@ type CheckedClasses<C extends readonly unknown[]> = {
  * `tryCatch` and `resultify` are the synchronous and asynchronous forms of
  * one lift, and `promise/fail` and `promise/recoverWith` serve both.
  *
+ * An `Error` that `fn` returns rather than throws passes by the handler and
+ * is a `Failure`. One that `fn`'s return type names joins the error type
+ * beside the handler's; one hidden in a wider type (`object`, `unknown`) does
+ * not.
+ *
  * `fn` must resolve synchronously — see {@link NotAPromise}. Lift an async
  * operation with `promise/resultify` or `call/resultify` instead. `fn` must
  * not be a generator function either — see {@link NotAGenerator}. Both are
@@ -411,7 +416,7 @@ export function tryCatch<
 >(
   fn: (...args: Args) => T,
   errors: C,
-): (...args: Args) => Result<T, InstanceType<C[number]>>
+): (...args: Args) => Result<T, InstanceType<C[number]> | ErrorOf<T>>
 export function tryCatch<
   T extends NotAPromise<T> & NotAGenerator<T>,
   Args extends unknown[],
@@ -419,7 +424,7 @@ export function tryCatch<
 >(
   fn: (...args: Args) => T,
   errors: CheckedClasses<C>,
-): (...args: Args) => Result<T, InstanceOfClass<C[number]>>
+): (...args: Args) => Result<T, InstanceOfClass<C[number]> | ErrorOf<T>>
 export function tryCatch<
   T extends NotAPromise<T> & NotAGenerator<T>,
   Args extends unknown[],
@@ -431,7 +436,7 @@ export function tryCatch<
 >(
   fn: (...args: Args) => T,
   errorHandler: Mapper<unknown, Result<T, E>>,
-): (...args: Args) => Result<T, E>
+): (...args: Args) => Result<T, E | ErrorOf<T>>
 export function tryCatch<
   T extends NotAPromise<T> & NotAGenerator<T>,
   Args extends unknown[],
@@ -439,7 +444,7 @@ export function tryCatch<
 >(
   fn: (...args: Args) => T,
   ...errorHandler: [] | [Mapper<unknown, Result<T, E>> | readonly unknown[]]
-): (...args: Args) => Result<T, E> {
+): (...args: Args) => Result<T, E | ErrorOf<T>> {
   // An absent argument means the default handler; an explicit `undefined` or
   // `null` (an `undefined` from a circular CommonJS import) is a bad handler
   // and is refused below, never silently replaced by catch-everything.

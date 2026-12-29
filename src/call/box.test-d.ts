@@ -4,6 +4,7 @@ import { Fn } from '../fn/box.js'
 import type { NotAbortable } from './box.js'
 import * as free from './index.js'
 import type { AbortableCall, AsyncCall, Call as CallIndex } from './index.js'
+import { fail as rejected } from '../promise/index.js'
 import type { AbortablePromise } from '../promise/index.js'
 import type { Result } from '../result/index.js'
 
@@ -27,6 +28,9 @@ declare const fetchUser: (id: Id) => Promise<User>
 declare const lookup: (id: Id) => User
 declare const mayBeSync: CallIndex<User, Id>
 declare const fail: (reason: unknown) => Result<User, TypeError>
+declare class HandledError extends Error {
+  readonly kind: 'handled'
+}
 
 describe('the lifts, in their one legal order', () => {
   it('lift to a Result first, then wrap for a handle', () => {
@@ -151,11 +155,43 @@ describe('a Call that takes nothing', () => {
     >()
   })
 
-  it('inferred from a function with no parameters, takes undefined', () => {
+  it('inferred from a function with no parameters, does the same', () => {
     const load = null as unknown as () => User
-    expectTypeOf(Call.from(load).invoke(undefined)).toEqualTypeOf<User>()
-    // @ts-expect-error — its input is typed undefined, which is not optional
-    Call.from(load).invoke()
+    expectTypeOf(Call.from(load).invoke()).toEqualTypeOf<User>()
+    expectTypeOf(Call.from(load).abortable().invoke()).toEqualTypeOf<
+      AbortablePromise<User>
+    >()
+    expectTypeOf(Call.from(load).resultify(fail).invoke()).toEqualTypeOf<
+      Promise<Result<User, TypeError>>
+    >()
+    // @ts-expect-error — it takes nothing, an undefined included
+    Call.from(load).invoke(undefined)
+  })
+
+  it('an optional input may be left out, lifted or not', () => {
+    const load = null as unknown as (id?: Id) => User
+    expectTypeOf(Call.from(load).invoke()).toEqualTypeOf<User>()
+    expectTypeOf(Call.from(load).invoke('x' as Id)).toEqualTypeOf<User>()
+    void Call.from(load).abortable().invoke()
+    void Call.from(load)
+      .abortable()
+      .invoke('x' as Id)
+    // @ts-expect-error — a string is not an Id
+    Call.from(load).invoke('x')
+  })
+
+  it('a required input may not', () => {
+    // @ts-expect-error — lookup takes an Id
+    Call.from(lookup).invoke()
+    // @ts-expect-error — nor once lifted
+    void Call.from(lookup).abortable().invoke()
+  })
+
+  it('a second, optional parameter is not an input', () => {
+    const load = null as unknown as (id: Id, depth?: number) => User
+    expectTypeOf(Call.from(load).invoke('x' as Id)).toEqualTypeOf<User>()
+    // @ts-expect-error — a Call takes one input
+    Call.from(load).invoke('x' as Id, 1)
   })
 
   it('a function of two arguments is no Call', () => {
@@ -164,7 +200,93 @@ describe('a Call that takes nothing', () => {
   })
 })
 
+describe('the documented limits', () => {
+  it('a union of Calls takes an input every member accepts', () => {
+    const disjoint = null as unknown as
+      ((s: string) => string) | ((n: number) => string)
+    const same = null as unknown as
+      ((s: string) => string) | ((s: string) => number)
+    // @ts-expect-error — the Call held may be the number one
+    Call.from(disjoint).invoke('foo')
+    // @ts-expect-error — nor once lifted
+    void Call.from(disjoint).abortable().invoke('foo')
+    expectTypeOf(Call.from(same).invoke('foo')).toEqualTypeOf<string | number>()
+  })
+
+  it('a union with a Call that takes nothing cannot be invoked', () => {
+    const mixed = null as unknown as (() => string) | ((s: string) => string)
+    // @ts-expect-error — one member needs an input
+    Call.from(mixed).invoke()
+    // @ts-expect-error — stricter than a direct call, which takes one
+    Call.from(mixed).invoke('foo')
+  })
+
+  it('of an overloaded function it sees the last overload only', () => {
+    const overloaded = null as unknown as {
+      (a: 'special'): 1
+      (a: string): 2
+    }
+    // Returns 1 at run time: the call selects the first overload.
+    expectTypeOf(Call.from(overloaded).invoke('special')).toEqualTypeOf<2>()
+  })
+
+  it('from refuses a function that declares the this it needs', () => {
+    class Owner {
+      suffix = '!'
+      read(this: Owner, s: string): string {
+        return s + this.suffix
+      }
+    }
+    const owner = new Owner()
+    // eslint-disable-next-line @typescript-eslint/unbound-method -- the case
+    const { read } = owner
+    // @ts-expect-error — the Box calls it without its receiver
+    Call.from(read)
+    expectTypeOf(
+      Call.from((s: string) => owner.read(s)).invoke('a'),
+    ).toEqualTypeOf<string>()
+  })
+
+  it('an Error the Call returns joins the error type, at parity', () => {
+    const mayReturnOne = null as unknown as (
+      id: Id,
+    ) => Promise<User | RangeError>
+    const failing = null as unknown as (
+      reason: unknown,
+    ) => Result<User | RangeError, HandledError>
+    const lifted = Call.from(mayReturnOne).resultify(failing)
+    expectTypeOf(lifted.invoke('x' as Id)).toEqualTypeOf<
+      Promise<Result<User | RangeError, HandledError | RangeError>>
+    >()
+    expectTypeOf(lifted.call).toEqualTypeOf(
+      free.resultify(failing, mayReturnOne),
+    )
+  })
+})
+
 describe('the worded gate, pinned by message string', () => {
+  it('resultify refuses a Call that is abortable on some paths only', () => {
+    const cached = null as unknown as (id: Id) => User | AbortablePromise<User>
+    // @ts-expect-error — NotAbortable: those paths would lose their handle
+    Call.from(cached).resultify(fail)
+  })
+
+  it('resultify takes a Call that always throws, or returns any', () => {
+    const throws = (_: Id): never => {
+      throw new RangeError()
+    }
+    expectTypeOf<NotAbortable<typeof throws>>().toEqualTypeOf<unknown>()
+    expectTypeOf(
+      Call.from(throws)
+        .resultify(rejected)
+        .invoke('x' as Id),
+    ).toEqualTypeOf<Promise<Result<never, Error>>>()
+    expectTypeOf<
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the case
+      NotAbortable<(id: Id) => any>
+    >().toEqualTypeOf<unknown>()
+  })
+
   it('NotAbortable passes a plain Call through', () => {
     expectTypeOf<NotAbortable<typeof fetchUser>>().toEqualTypeOf<unknown>()
   })
