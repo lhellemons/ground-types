@@ -1,5 +1,6 @@
 import { describe, expectTypeOf, it } from 'vitest'
 import { Maybe } from './box.js'
+import { pipe } from '../fn/index.js'
 import * as free from './index.js'
 import type { Just, Maybe as MaybeIndex, Nothing } from './index.js'
 import type { Result } from '../result/index.js'
@@ -20,9 +21,6 @@ declare const user: User
 declare const log: (x: unknown) => void
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- pins how a held any behaves
 declare const loose: any
-
-/** The `Just` arm a Box reads from a held `unknown` (#232). */
-type AnyJust = NonNullable<unknown> | null
 
 describe('ways in and the held type', () => {
   it('from boxes a possibly-absent value, tracking both arms', () => {
@@ -297,43 +295,34 @@ describe('a wide held value (#232)', () => {
     expectTypeOf(Maybe.just(user).map(() => 'x').value).toEqualTypeOf<string>()
   })
 
-  it("known present, a wide value maps to exactly the callback's return", () => {
+  it('known present, a wide value still reads unknown, so a later map keeps the Nothing arm', () => {
     expectTypeOf(
       Maybe.from(wide)
         .orElse(1)
         .map(() => 'x').value,
-    ).toEqualTypeOf<string>()
-    expectTypeOf(
-      Maybe.from(wide)
-        .fallback(() => 1)
-        .map(() => 'x').value,
-    ).toEqualTypeOf<string>()
+    ).toEqualTypeOf<MaybeIndex<string>>()
     expectTypeOf(
       Maybe.from(wide)
         .assertJust()
         .map(() => 'x').value,
-    ).toEqualTypeOf<string>()
+    ).toEqualTypeOf<MaybeIndex<string>>()
     const box = Maybe.from(wide)
     if (box.isJust()) {
-      expectTypeOf(box.value).toEqualTypeOf<AnyJust>()
-      expectTypeOf(box.map(() => 'x').value).toEqualTypeOf<string>()
+      expectTypeOf(box.value).toEqualTypeOf<unknown>()
     }
   })
 
-  it('callbacks over its Just arm receive every value but undefined', () => {
+  it('callbacks over its Just arm receive unknown', () => {
     Maybe.from(wide).map((x) => {
-      expectTypeOf(x).toEqualTypeOf<AnyJust>()
+      expectTypeOf(x).toEqualTypeOf<unknown>()
     })
     Maybe.from(wide).ifJust((x) => {
-      expectTypeOf(x).toEqualTypeOf<AnyJust>()
+      expectTypeOf(x).toEqualTypeOf<unknown>()
     })
   })
 
-  it('a default must be present, where the free orElse takes an unknown', () => {
-    // @ts-expect-error — an unknown default may be undefined
-    Maybe.from(wide).orElse(wide)
-    // @ts-expect-error — the same for fallback
-    Maybe.from(wide).fallback(() => wide)
+  it('a default is any unknown, as the free orElse takes', () => {
+    expectTypeOf(Maybe.from(wide).orElse(wide).value).toEqualTypeOf<unknown>()
     expectTypeOf(free.orElse(wide, free.maybe(wide))).toEqualTypeOf<unknown>()
   })
 
@@ -360,10 +349,16 @@ describe('a wide held value (#232)', () => {
     ).toEqualTypeOf<MaybeIndex<string>>()
   })
 
-  it('a void return keeps its Nothing arm', () => {
+  it('a void return keeps its Nothing arm and reads as void', () => {
     const box = Maybe.just(1).map((): void => undefined)
     expectTypeOf(box.value).toEqualTypeOf<void>()
     expectTypeOf(box.map(() => 'x').value).toEqualTypeOf<MaybeIndex<string>>()
+    expectTypeOf(box.assertJust().value).toEqualTypeOf<void>()
+    const returnsNull: () => void = () => null
+    const held = Maybe.just(1).map(returnsNull).assertJust()
+    // @ts-expect-error — a void return may be null, so it is not an object
+    const present: NonNullable<unknown> = held.value
+    expectTypeOf(present).toEqualTypeOf<NonNullable<unknown>>()
     if (box.isNothing()) {
       expectTypeOf(box.value).toEqualTypeOf<undefined>()
       // @ts-expect-error — act receives the known Nothing
@@ -373,104 +368,73 @@ describe('a wide held value (#232)', () => {
 })
 
 describe('a held any (#232)', () => {
-  it('stays any for the callbacks, and a map keeps the Nothing arm', () => {
+  it('stays any, through the callbacks and a map', () => {
     expectTypeOf(Maybe.from(loose).value).toBeAny()
     expectTypeOf(Maybe.just(loose).value).toBeAny()
     expectTypeOf(Maybe.fromNullable(loose).value).toBeAny()
+    expectTypeOf(Maybe.fromResult(loose).value).toBeAny()
     Maybe.from(loose).map((x) => {
       expectTypeOf(x).toBeAny()
     })
-    expectTypeOf(Maybe.from(loose).map(() => 'x').value).toEqualTypeOf<
-      MaybeIndex<string>
-    >()
-    expectTypeOf(Maybe.just(loose).map(() => 'x').value).toEqualTypeOf<
-      MaybeIndex<string>
-    >()
-    expectTypeOf(
-      Maybe.from(loose)
-        .orElse(1)
-        .map(() => 'x').value,
-    ).toEqualTypeOf<MaybeIndex<string>>()
+    expectTypeOf(Maybe.from(loose).map(() => 'x').value).toBeAny()
   })
 
-  it('isJust leaves any, and isNothing narrows to a known Nothing', () => {
+  it('a Result of any bridges as any', () => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- pins how a Result<any> bridges
+    const parsed: Result<any> = 42
+    expectTypeOf(Maybe.fromResult(parsed).value).toBeAny()
+    Maybe.fromResult(loose).map((o) => {
+      expectTypeOf(o).toBeAny()
+    })
+  })
+
+  it('isJust and isNothing leave it any', () => {
     const box = Maybe.from(loose)
     if (box.isJust()) {
       expectTypeOf(box.value).toBeAny()
     }
     if (box.isNothing()) {
-      expectTypeOf(box.value).toEqualTypeOf<undefined>()
-      // @ts-expect-error — act receives the known Nothing
-      box.act((n: number) => n.toFixed())
+      expectTypeOf(box.value).toBeAny()
     }
   })
 })
 
-describe('a value known to be absent (#232)', () => {
-  it('the ways in hold a known Nothing, undefined, not never', () => {
-    expectTypeOf(Maybe.from(undefined).value).toEqualTypeOf<undefined>()
-    expectTypeOf(Maybe.just(undefined).value).toEqualTypeOf<undefined>()
-    expectTypeOf(Maybe.fromNullable(null).value).toEqualTypeOf<undefined>()
-    expectTypeOf(Maybe.fromNullable(undefined).value).toEqualTypeOf<undefined>()
+describe('a value known to be absent (ADR 0005, wart 12)', () => {
+  it('the ways in type it never, as the free functions do', () => {
+    expectTypeOf(Maybe.from(undefined).value).toEqualTypeOf<never>()
+    expectTypeOf(Maybe.just(undefined).value).toEqualTypeOf<never>()
+    expectTypeOf(Maybe.fromNullable(null).value).toEqualTypeOf<never>()
     expectTypeOf(
       Maybe.fromResult(null as unknown as Result<undefined, TypeError>).value,
-    ).toEqualTypeOf<undefined>()
+    ).toEqualTypeOf<never>()
     expectTypeOf(
       Maybe.fromResult(null as unknown as Result<never, TypeError>).value,
-    ).toEqualTypeOf<undefined>()
-    expectTypeOf(Maybe.from(undefined).unbox()).toEqualTypeOf<undefined>()
-  })
-
-  it('act receives it, so its callback must accept undefined', () => {
-    // @ts-expect-error — act's callback receives the Nothing
-    Maybe.from(undefined).act((n: number) => n.toFixed())
-    // @ts-expect-error — the same after just
-    Maybe.just(undefined).act((n: number) => n.toFixed())
-    // @ts-expect-error — and after fromNullable
-    Maybe.fromNullable(null).act((n: number) => n.toFixed())
-    expectTypeOf(
-      Maybe.from(undefined).act(log).value,
-    ).toEqualTypeOf<undefined>()
-  })
-
-  it('a map of it holds undefined, whatever the callback returns', () => {
-    expectTypeOf(
-      Maybe.from(undefined).map((): string => 'x').value,
-    ).toEqualTypeOf<Nothing<string>>()
-    expectTypeOf(
-      Maybe.from(undefined).map(() => undefined).value,
-    ).toEqualTypeOf<undefined>()
-    expectTypeOf(
-      Maybe.from(undefined).map((): never => {
-        throw new Error()
-      }).value,
-    ).toEqualTypeOf<undefined>()
-    expectTypeOf(
-      Maybe.from(undefined).andThen(() => undefined).value,
-    ).toEqualTypeOf<undefined>()
-    const mapped = Maybe.from(undefined).map(() => undefined)
-    const thrown = Maybe.from(undefined).map((): never => {
-      throw new Error()
-    })
-    const justMapped = Maybe.just(undefined).map((x) => x)
-    const chained = Maybe.from(undefined).andThen(() => undefined)
-    // @ts-expect-error — the mapped Box still holds the Nothing
-    mapped.act((n: number) => n.toFixed())
-    // @ts-expect-error — the same when the callback is typed never
-    thrown.act((n: number) => n.toFixed())
-    // @ts-expect-error — and after just
-    justMapped.act((n: number) => n.toFixed())
-    // @ts-expect-error — and through andThen
-    chained.act((n: number) => n.toFixed())
-  })
-
-  it('the free functions still type it never: the Box holds what runs (ADR 0005, wart 12)', () => {
+    ).toEqualTypeOf<never>()
     expectTypeOf(free.maybe(undefined)).toEqualTypeOf<never>()
     expectTypeOf(free.just(undefined)).toEqualTypeOf<never>()
     expectTypeOf(free.fromNullable(null)).toEqualTypeOf<never>()
     expectTypeOf(
-      free.fromResult(null as unknown as Result<undefined, TypeError>),
+      free.fromResult(null as unknown as Result<never, TypeError>),
     ).toEqualTypeOf<never>()
+  })
+
+  it('so does an explicit undefined type argument', () => {
+    expectTypeOf(Maybe.just<undefined>(undefined).value).toEqualTypeOf<never>()
+    expectTypeOf(Maybe.from<undefined>(undefined).value).toEqualTypeOf<never>()
+    expectTypeOf(Maybe.nothing<undefined>().value).toEqualTypeOf<never>()
+    expectTypeOf(Maybe.fromNullable<null>(null).value).toEqualTypeOf<never>()
+  })
+
+  it('an Error-shaped success is still a Just, not taken as absent', () => {
+    interface Notice {
+      id: string
+      name: string
+      message: string
+    }
+    const found = null as unknown as Notice | undefined
+    expectTypeOf(Maybe.fromResult(found).value).toEqualTypeOf<
+      MaybeIndex<Notice>
+    >()
   })
 })
 
@@ -509,6 +473,98 @@ describe('generic callers (#232)', () => {
     >()
     expectTypeOf(each<User>).returns.toEqualTypeOf<void>()
     expectTypeOf(whole<User>).returns.toEqualTypeOf<void>()
+  })
+
+  it('the narrowed and mapped held types flow back out to T', () => {
+    function narrowed<T extends NonNullable<unknown>>(
+      x: T | undefined,
+    ): T | undefined {
+      const box = Maybe.from(x)
+      if (box.isJust()) return box.value
+      return undefined
+    }
+    function folded<T extends NonNullable<unknown>>(
+      x: T | null | undefined,
+    ): T | undefined {
+      const box = Maybe.fromNullable(x)
+      if (box.isJust()) return box.value
+      return undefined
+    }
+    function mapped<T extends NonNullable<unknown>>(
+      x: T | undefined,
+    ): T | undefined {
+      return Maybe.from(x).map((y) => y).value
+    }
+    function asMaybe<T>(x: T | undefined): MaybeIndex<T> {
+      return Maybe.from(x).map((y) => y).value
+    }
+    function twice<T>(x: T | undefined): MaybeIndex<T> {
+      return Maybe.from(x)
+        .map((y) => y)
+        .map((y) => y).value
+    }
+    function chained<T>(x: T | undefined): MaybeIndex<T> {
+      return Maybe.from(x)
+        .andThen((y) => y)
+        .unbox()
+    }
+    function absent<T>(x: T | undefined): undefined {
+      const box = Maybe.from(x)
+      if (box.isNothing()) {
+        let missing: undefined
+        box.act((v) => {
+          missing = v
+        })
+        return missing
+      }
+      return undefined
+    }
+    expectTypeOf(narrowed<User>).returns.toEqualTypeOf<User | undefined>()
+    expectTypeOf(folded<User>).returns.toEqualTypeOf<User | undefined>()
+    expectTypeOf(mapped<User>).returns.toEqualTypeOf<User | undefined>()
+    expectTypeOf(asMaybe<User>).returns.toEqualTypeOf<MaybeIndex<User>>()
+    expectTypeOf(twice<User>).returns.toEqualTypeOf<MaybeIndex<User>>()
+    expectTypeOf(chained<User>).returns.toEqualTypeOf<MaybeIndex<User>>()
+    expectTypeOf(absent<User>).returns.toEqualTypeOf<undefined>()
+  })
+
+  it('a default typed over T recovers the Box', () => {
+    function recover<T>(
+      x: T | undefined,
+      d: Just<Exclude<MaybeIndex<T>, undefined>>,
+    ) {
+      return Maybe.from(x).orElse(d).value
+    }
+    function lazily<T>(
+      x: T | undefined,
+      d: Just<Exclude<MaybeIndex<T>, undefined>>,
+    ) {
+      return Maybe.from(x).fallback(() => d).value
+    }
+    expectTypeOf(recover<User>).returns.toEqualTypeOf<User>()
+    expectTypeOf(lazily<User>).returns.toEqualTypeOf<User>()
+  })
+})
+
+describe('point-free (#232)', () => {
+  it('the factories pass as values and keep their inference', () => {
+    /* eslint-disable @typescript-eslint/unbound-method -- the static factories use no `this`; passing them is what this pins */
+    const found = [null as unknown as User | undefined]
+    const results = [null as unknown as Result<User>]
+    expectTypeOf(found.map(Maybe.from).map((b) => b.value)).toEqualTypeOf<
+      MaybeIndex<User>[]
+    >()
+    const users = [user]
+    expectTypeOf(users.map(Maybe.just).map((b) => b.value)).toEqualTypeOf<
+      User[]
+    >()
+    expectTypeOf(
+      results.map(Maybe.fromResult).map((b) => b.value),
+    ).toEqualTypeOf<MaybeIndex<User>[]>()
+    expectTypeOf(
+      pipe(find('u'), Maybe.from, (b) => b.map((u) => u.name).value),
+    ).toEqualTypeOf<MaybeIndex<string>>()
+    /* eslint-enable @typescript-eslint/unbound-method */
   })
 })
 

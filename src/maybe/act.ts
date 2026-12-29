@@ -11,6 +11,17 @@ import type { Just, Maybe } from './index.js'
 import type { NotAPromise } from '../result/index.js'
 
 /**
+ * Admits a value typed `undefined` alone — a known `Nothing`, or `never` —
+ * as `unknown`, and every other type, `any` included, as `never`. The
+ * known-absent overloads below take `V & KnownAbsent<V>`.
+ */
+type KnownAbsent<V> = 0 extends 1 & V
+  ? never
+  : [V] extends [undefined]
+    ? unknown
+    : never
+
+/**
  * Acts on the passing value: runs `fn` for its side effect and hands the
  * value back unchanged, `fn`'s return discarded (see CONTEXT.md's Act
  * entry). `fn` receives the whole `Maybe<T>`, either case. The conditional
@@ -30,9 +41,9 @@ import type { NotAPromise } from '../result/index.js'
  * assignment), in both forms. The applied form returns it typed
  * `undefined`, and `act`'s `fn` must then accept `undefined`.
  */
-export function act<R extends NotAPromise<R>>(
+export function act<R extends NotAPromise<R>, V>(
   fn: (value: undefined) => R,
-  value: undefined,
+  value: V & KnownAbsent<V>,
 ): undefined
 export function act<R extends NotAPromise<R>, T>(
   fn: (value: NoInfer<T> | undefined) => R,
@@ -67,9 +78,9 @@ export function act<T, R extends NotAPromise<R>>(
  * Curryable: supply `value` to apply now, or omit it for a Mapper — decided
  * by arity, never by inspecting the value (see docs/adr/0003-currying.md).
  */
-export function ifJust<A, R extends NotAPromise<R>>(
+export function ifJust<A, R extends NotAPromise<R>, V>(
   fn: (value: A) => R,
-  value: undefined,
+  value: V & KnownAbsent<V>,
 ): undefined
 export function ifJust<A, R extends NotAPromise<R>, T extends A>(
   fn: (value: A) => R,
@@ -103,9 +114,9 @@ export function ifJust<T, R extends NotAPromise<R>>(
  * Curryable: supply `value` to apply now, or omit it for a Mapper — decided
  * by arity, never by inspecting the value (see docs/adr/0003-currying.md).
  */
-export function ifNothing<R extends NotAPromise<R>>(
+export function ifNothing<V, R extends NotAPromise<R>>(
   fn: () => R,
-  value: undefined,
+  value: V & KnownAbsent<V>,
 ): undefined
 export function ifNothing<T, R extends NotAPromise<R>>(
   fn: () => R,

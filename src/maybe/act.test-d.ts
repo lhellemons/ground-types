@@ -238,6 +238,16 @@ describe('an any (#232)', () => {
     expectTypeOf(ifNothing(() => 0, loose)).toBeAny()
     expectTypeOf(ifNothing(() => 0)(loose)).toBeAny()
   })
+
+  it('a callback that takes the Nothing does not turn it into one', () => {
+    const seen = (u: User | undefined) => u?.name
+    const greet = (u: User) => u.name
+    expectTypeOf(act(seen, loose)).toBeAny()
+    expectTypeOf(act((u: User | undefined) => u, loose)).toBeAny()
+    expectTypeOf(ifJust(greet, loose)).toBeAny()
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- pins an any callback
+    expectTypeOf(ifNothing(loose as () => any, loose)).toBeAny()
+  })
 })
 
 describe('generic callers (#232)', () => {
@@ -289,5 +299,30 @@ describe('explicit type arguments (#232)', () => {
     expectTypeOf(ifNothing<number, string>(() => '', 1)).toEqualTypeOf<
       Maybe<number>
     >()
+  })
+
+  it('an undefined type argument reaches the known-Nothing overloads', () => {
+    const counted = (_: undefined) => 0
+    expectTypeOf(
+      act<number, undefined>(counted, undefined),
+    ).toEqualTypeOf<undefined>()
+    expectTypeOf(
+      ifJust<undefined, number, undefined>(counted, undefined),
+    ).toEqualTypeOf<undefined>()
+    expectTypeOf(
+      ifNothing<undefined, number>(() => 0, undefined),
+    ).toEqualTypeOf<undefined>()
+  })
+})
+
+describe("the applied act's callback (#232)", () => {
+  it('receives the value with its Nothing arm', () => {
+    const user = null as unknown as User
+    act((u) => {
+      expectTypeOf(u).toEqualTypeOf<User | undefined>()
+    }, user)
+    act((u) => {
+      expectTypeOf(u).toEqualTypeOf<User | undefined>()
+    }, find('u'))
   })
 })
