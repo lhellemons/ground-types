@@ -1772,3 +1772,40 @@ needs the exact error type: `function f(): Result<Record<string, Id>,
 Invalid> { return collect(parts, (p): Record<string, Id> => …) }` no longer
 compiles. Its fix is the `Result<…, never>` return type above, or a wider
 error type at the call site.
+
+### 2026-12-29 — An `Error` that a lifted function returns joins the lift's error type (#234)
+
+`tryCatch(fn, handler)`, `promise/resultify` and `call/resultify` typed
+their error as the handler's alone. An `Error` that `fn` returns, or the
+promise resolves with, does not go through the handler: it passes through as
+it is, and is a `Failure`. With `parse: (s: string) => number | Invalid`,
+`tryCatch(parse, () => new Handled())` was typed `Result<number | Invalid,
+Handled>`, whose value arm drops the `Invalid` and whose error arm did not
+have it, so the type hid a Failure the caller gets at run time. A function
+that returns a `Result` and is lifted had the same hole. The review of the
+`Fn` and `Call` Boxes (PR 233) found it.
+
+**Decision: the owner chose to type it, in the free functions and the Boxes
+together.** The error type is `E | ErrorOf<T>`, `T` being what the function
+returns or the promise resolves with. It is read off the function or the
+promise, not off the handler: a handler typed `Result<unknown, Handled>`
+widens the value type and would otherwise hide the returned `Error` again. So
+the curried `resultify(mapRejection)` forms hand back a generic function that
+reads it where the promise or Call is supplied. Documenting the limit, and typing it in
+a ticket of its own, were declined. The value type keeps its shape: a lifted
+`Result` stays nested, as before. `tryCatch` without a handler is unchanged,
+since its error type is `Error` already.
+
+- A function that returns no `Error` gets the type it had.
+- An `Error` hidden in a wide return type still adds nothing. `PartError`,
+  the rule for a `collect` part and `build`, would add `Error` for `object`
+  or `unknown`, and with it widen the error type of every lift of such a
+  return.
+- A generic wrapper that declares `Promise<Result<O, E>>` over an unresolved
+  `O` still compiles, and hides a returned `Error` as before. One with an
+  inferred return type resolves at the call site.
+
+What breaks (**Breaking**, with a CHANGELOG entry) is a call site that needs
+the handler's error type alone from a lift of a function that also returns
+an `Error`. Its fix is to handle the returned error as well, or to widen the
+declared error type.

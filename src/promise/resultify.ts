@@ -1,5 +1,6 @@
 import { failure, success } from '../result/index.js'
 import type { Result } from '../result/index.js'
+import type { ErrorOf } from '../result/internal.js'
 import { constant, curry } from '../fn/index.js'
 import { isError } from '../internal/is-error.js'
 import type { CurryableMapper, Mapper } from '../fn/index.js'
@@ -8,7 +9,9 @@ import { RejectionError } from './types.js'
 /**
  * Lifts a promise that may reject into a promise of a {@link Result}. A
  * fulfilment value passes through as it is: a `Success`, unless it is an
- * `Error`. Every rejection goes to `mapRejection`, which decides what Result
+ * `Error`: an `Error` that `O` names is a `Failure`, and joins the error type
+ * beside `mapRejection`'s; one hidden in a wider type (`object`, `unknown`)
+ * does not. Every rejection goes to `mapRejection`, which decides what Result
  * to resolve with — {@link fail} to report it as a `Failure`,
  * {@link recoverWith} to substitute a default. The lifted promise rejects when
  * `mapRejection` throws or returns a thenable that rejects.
@@ -28,19 +31,21 @@ import { RejectionError } from './types.js'
  * @see fail
  * @see recoverWith
  */
+export function resultify<O, E extends Error, P = Promise<O>>(
+  mapRejection: Mapper<unknown, Result<O, E>>,
+  promise: Promise<O> & P,
+): Promise<Result<O, E | ErrorOf<Awaited<P>>>>
 export function resultify<O, E extends Error>(
   mapRejection: Mapper<unknown, Result<O, E>>,
-  promise: Promise<O>,
-): Promise<Result<O, E>>
-export function resultify<O, E extends Error>(
-  mapRejection: Mapper<unknown, Result<O, E>>,
-): Mapper<Promise<O>, Promise<Result<O, E>>>
+): <P extends Promise<O>>(
+  promise: P,
+) => Promise<Result<O, E | ErrorOf<Awaited<P>>>>
 export function resultify<O, E extends Error>(
   mapRejection: Mapper<unknown, Result<O, E>>,
   ...promise: [] | [Promise<O>]
-): CurryableMapper<Promise<O>, Promise<Result<O, E>>> {
+): CurryableMapper<Promise<O>, Promise<Result<O, E | ErrorOf<O>>>> {
   return curry(
-    (promise: Promise<O>): Promise<Result<O, E>> =>
+    (promise: Promise<O>): Promise<Result<O, E | ErrorOf<O>>> =>
       // Promise.resolve returns its argument only when the argument's
       // constructor is Promise itself, so a subclass instance is wrapped —
       // which is exactly how the lifted promise is stripped of abortability.

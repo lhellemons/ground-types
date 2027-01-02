@@ -331,7 +331,9 @@ bridge. `.compose(g)` survives in its own right-to-left direction —
 prepending a step replaces the whole parameter list, so it is gated to
 unary subjects by the worded `UnaryInput<R>` — and a chain may mix
 directions (`.compose(g).pipe(h)`), the accepted cost of keeping both
-verbs. There is no `andThen` on `Fn`: nothing flattens. `Fn.identity<T>()`
+verbs. (**Update, 2026-12-29:** the gate is `TakesOneArgument<R>` now, and
+passes a subject whose other parameters are optional; see the amendment of
+that date.) There is no `andThen` on `Fn`: nothing flattens. `Fn.identity<T>()`
 is the one static whose arity diverges from its free function's (the free
 `identity` takes the value; the static takes none and returns the Box of
 the identity Mapper).
@@ -362,7 +364,8 @@ compose as an `Fn`, and re-enter `Call.from`.
 Each Box subpath exports the class's own name (both meanings) and that
 subpath's worded guards. Of the layer's own type helpers, only the
 **worded guards** are
-public — `UnaryInput` and `NotAbortable` on their subpaths, `NotAsync` on
+public — `UnaryInput` (`TakesOneArgument` since the 2026-12-29 amendment
+below) and `NotAbortable` on their subpaths, `NotAsync` on
 `/fn/box`, `NotPossiblyAnErrorBox` on `/result/box` (since the 2026-12-20
 amendment below), joining `NotAResult` and `NotAPromise`, each pinned by its
 exact message string. Computed plumbing (`Present`, `Mapped`, `ValueOf`,
@@ -748,3 +751,74 @@ dead code work.
 `Result.fromMaybe` delegates to the bridge `result/fromMaybe`, whose
 `=== undefined` check stays inlined, so the Box modules keep the
 no-runtime-cycle convention under "No cross-Box members".
+
+### 2026-12-29 — The gaps in the `Fn` and `Call` surface, settled (#234)
+
+Implementing the `Fn` and `Call` Boxes (#226) and its reviews found eleven
+gaps in the signatures pinned before them. The owner decided each through
+the question tool, before the wiring (#227) makes the Boxes reachable. The
+pins are in `src/fn/box.test-d.ts` and `src/call/box.test-d.ts`.
+
+**`invoke` takes what the held Call takes, and passes on what it was
+given.** `Call.from(() => user).invoke()` did not compile, since
+`Parameters<R>[0]` is `undefined` for a function without parameters and the
+parameter was required. `invoke` now takes nothing for such a function, an
+input or nothing when the held Call's is optional, and the input otherwise; a
+lifted Call follows the same rule. What counts as an input is read off the
+whole parameter list: a rest parameter takes an input of its element type
+and no `undefined`, and `(...xs: [...string[], number])` takes a number. It also called the held function with an
+explicit `undefined` when it was given nothing, which a function that counts
+its arguments can tell apart. An absent input now stays absent. The owner
+extended that to the released free lifts `call/abortable` and
+`call/resultify`, where keeping them as they were was the alternative. All
+three pass on at most one argument, so `ids.map(lifted)` still does not leak
+`map`'s index into the Call.
+
+**`compose` takes any subject that one argument can call.** `UnaryInput`
+wanted exactly one required parameter and told every other function that it
+"takes more than one argument". The gate, renamed `TakesOneArgument` since
+it no longer resolves to an input, passes `(n?: number) => …` and
+`(n: number, radix?: number) => …`. It refuses a function that requires more
+than one argument, one that takes nothing, and a union whose members share
+no parameter list, each with its own message. The free `compose` also takes
+a function without parameters; the Box is stricter on purpose, since the
+step's return would be discarded. The gate moved to the `this` parameter, as
+`tryCatch`'s is. In the step's type, where it was, a step typed to return
+the message's own text passed it.
+
+**`tryCatch` refuses a generator function**, with `result/NotAGenerator`'s
+message, as the free function does. **It still takes no list of error
+classes**: `catchOnly(…)` does the same with the same type, the list would
+cost two overloads and moving the class-checking types, and it can be added
+later without breaking a caller.
+
+**A union of functions takes what every member accepts.** `Parameters`
+distributes over a union, so a Box of `((s: string) => string) | ((n:
+number) => string)` took a string for the number function. The parameter
+list is now the intersection of the members' lists. Members whose lists
+differ in length, an optional parameter counted, are read as having none in
+common, so such a Box cannot be applied or
+invoked at all, which is stricter than calling the union directly.
+Refusing every union, harmless ones included, was declined.
+
+**An overloaded function is documented, not refused.** The types see its
+last overload only, as the free `tryCatch` does. TypeScript has no reliable
+way to detect overloads, and refusing them would refuse ordinary functions.
+The way out is an arrow function that makes the one call meant.
+
+**`from` refuses a function that declares the `this` it needs**, on both
+Boxes, since a Box calls what it holds without a receiver, its `this` being
+`undefined`. A method that
+uses `this` without declaring it looks like any other function to the types,
+and still compiles; the docblocks advise `bind` or an arrow function. The
+free `tryCatch` still accepts both.
+
+**`NotAbortable` judges each arm of the return type.** It judged the type as
+a whole, so a Call returning `string | AbortablePromise<string>` passed
+`resultify` and lost its handle, and a Call that always throws was refused as
+already abortable, since `never` extends everything. Any abortable arm now
+refuses, and `never` passes. A Call declared to return a plain `Promise`,
+`unknown` or `any` still hides its handle.
+
+**A returned `Error` joins the error type**, in `tryCatch` and `resultify`
+and in the free functions alike; see ADR 0001's amendment of this date.

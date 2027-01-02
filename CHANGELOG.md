@@ -22,6 +22,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   annotation is not checked: its error type must name every `Error` the
   `build` can return, so `never` fits only a `build` that returns none.
   The unexported Result Box's `Result.collect` changes the same way (#229).
+- **Breaking:** `tryCatch` with a handler or a class list,
+  `promise/resultify` and `call/resultify` add to their error type each
+  `Error` that the lifted function's return type, or the promise's type,
+  names. Such an `Error` is returned, not thrown, so it passes by the handler
+  and is a `Failure`, which the type hid. With
+  `parse: (s: string) => number | Invalid`,
+  `tryCatch(parse, () => new Handled())` returned a
+  `Result<number | Invalid, Handled>`, and now returns a
+  `Result<number | Invalid, Handled | Invalid>`. A call site typed with the
+  handler's error alone no longer compiles. A lift of a function that
+  returns no `Error` keeps its type, and so does one of a type that only
+  hides one (`object`, `unknown`). The curried `resultify(mapRejection)`
+  forms hand back a generic function, where they handed back a `Mapper`, so
+  that the error type comes from the promise or Call they are given (#234).
+- **Breaking:** `call/abortable` and `call/resultify` invoke the Call with no
+  argument when the lifted Call is invoked with none, where they passed
+  `undefined`. Only a function that counts its arguments, or gives a rest
+  parameter to its input, notices. The lifted function's `length` is now 0,
+  where it was 1 (#234).
+- A Call whose input is optional can be invoked without it after
+  `call/abortable` and `call/resultify`, as before the lift (#234).
 
 ## [0.5.0] - 2026-12-20
 

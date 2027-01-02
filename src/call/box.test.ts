@@ -65,6 +65,33 @@ describe('invoke', () => {
     expect(Call.from((_: string) => value).invoke('')).toBe(value)
   })
 
+  it('keeps an absent input absent, lifted or not', async () => {
+    const call = vi.fn((..._args: [input?: string]) => 'ran')
+    const box = Call.from(call)
+    box.invoke()
+    box.invoke(undefined)
+    await box.abortable().invoke()
+    await box.resultify(fail).invoke()
+    await box.resultify(fail).abortable().invoke()
+    await box.abortable().invoke(undefined)
+    expect(call.mock.calls.map((args) => args.length)).toEqual([
+      0, 1, 0, 0, 0, 1,
+    ])
+  })
+
+  it('runs a Call that takes nothing', async () => {
+    const box = Call.from(() => 'ran')
+    expect(box.invoke()).toBe('ran')
+    expect(await box.abortable().invoke()).toBe('ran')
+  })
+
+  it('calls the held function without a receiver', () => {
+    const box = Call.from(function (this: void) {
+      return this
+    })
+    expect(box.invoke()).toBe(undefined)
+  })
+
   it('hands back a returned promise by reference', () => {
     const plain = Promise.resolve(5)
     const abortable = AbortablePromise.resolve(5)

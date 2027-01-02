@@ -203,6 +203,13 @@ describe('compose', () => {
     expect(held.mock.calls).toEqual([[value]])
   })
 
+  it('gives a subject with optional parameters the one argument', () => {
+    const held = vi.fn((...args: [n?: number, radix?: number]) => args.length)
+    const box = Fn.from(held).compose((s: string) => s.length)
+    expect(box.apply('abc')).toBe(1)
+    expect(held.mock.calls).toEqual([[3]])
+  })
+
   it('takes all ten steps, right to left', () => {
     const box = Fn.from(mark('a')).compose(
       mark('9'),

@@ -10,6 +10,20 @@ import { resultify } from './resultify.js'
 import type { AbortableCall, AsyncCall, Call } from './types.js'
 
 describe('resultify', () => {
+  it('passes its one input on as given, an absent one included', async () => {
+    const seen: unknown[][] = []
+    const lifted = resultify(fail, (...args: [input?: string | null]) => {
+      seen.push(args)
+    }) as (...args: unknown[]) => Promise<unknown>
+    await lifted()
+    await lifted(undefined)
+    await lifted(null)
+    await lifted('a')
+    await lifted('a', 1, ['a'])
+    expect(seen).toEqual([[], [undefined], [null], ['a'], ['a']])
+    expect(seen.map((args) => args.length)).toEqual([0, 1, 1, 1, 1])
+  })
+
   it('resolves with a Result, whether the Call resolves or rejects', async () => {
     const resolvingCallWithInput = (input: string) => Promise.resolve(input)
     const rejectingCallWithInput = (input: string) => Promise.reject(input)
