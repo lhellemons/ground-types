@@ -36,13 +36,22 @@ export type Maybe<T> = import('./index.js').Maybe<T>
 type Present<R> = Just<Exclude<R, undefined>>
 
 /**
+ * The held type's `Nothing` arm: `undefined` when the held type admits
+ * `undefined` — a `Maybe`, `unknown` or `void` — and `never` when it
+ * provably does not. A held `any` stays `any`.
+ */
+type NothingArm<R> = R & undefined
+
+/**
  * What `map`/`andThen` hold afterwards: the callback's return joined with
  * whatever `Nothing` arm the input still had — so mapping a Box known to
- * hold a `Just` adds no `Nothing` arm of its own.
+ * hold a `Just` adds no `Nothing` arm of its own, and mapping a known
+ * `Nothing` holds a `Nothing`: `undefined`, or `never` where both the held
+ * type and the callback's return are `never` or `undefined` (wart 12).
  */
 type Mapped<R, U> = [Exclude<R, undefined>] extends [never]
-  ? Nothing<U>
-  : U | Extract<R, undefined>
+  ? Nothing<U> | NothingArm<R>
+  : U | NothingArm<R>
 
 /**
  * The Maybe Box: a transient chain builder over an unboxed `Maybe` (see
@@ -194,7 +203,7 @@ class MaybeBox<R> {
   }
 
   /** Instance predicate: narrows this Box to one holding a `Nothing`. */
-  isNothing(): this is MaybeBox<Extract<R, undefined>> {
+  isNothing(): this is MaybeBox<NothingArm<R>> {
     return isNothing(this.#maybe)
   }
 
