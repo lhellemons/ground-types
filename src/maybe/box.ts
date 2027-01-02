@@ -46,10 +46,11 @@ type NothingArm<R> = R & undefined
  * What `map`/`andThen` hold afterwards: the callback's return joined with
  * whatever `Nothing` arm the input still had — so mapping a Box known to
  * hold a `Just` adds no `Nothing` arm of its own, and mapping a known
- * `Nothing` holds that `Nothing`, whatever the callback returns.
+ * `Nothing` holds a `Nothing`: `undefined`, or `never` where both the held
+ * type and the callback's return are `never` or `undefined` (wart 12).
  */
 type Mapped<R, U> = [Exclude<R, undefined>] extends [never]
-  ? NothingArm<R>
+  ? Nothing<U> | NothingArm<R>
   : U | NothingArm<R>
 
 /**

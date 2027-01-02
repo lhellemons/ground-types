@@ -132,6 +132,17 @@ describe('a known Nothing: an expression typed undefined alone (#232)', () => {
   })
 })
 
+describe('a never (#232)', () => {
+  it('the applied forms hand it back as never', () => {
+    const fail = (): never => {
+      throw new Error()
+    }
+    expectTypeOf(act(() => 0, fail())).toEqualTypeOf<never>()
+    expectTypeOf(ifJust(() => 0, fail())).toEqualTypeOf<never>()
+    expectTypeOf(ifNothing(() => 0, fail())).toEqualTypeOf<never>()
+  })
+})
+
 describe('the escape hatch it replaces (#232)', () => {
   it('naming T where the Mapper is applied no longer compiles: V is the whole type', () => {
     const absent = nothing<User>()
@@ -283,6 +294,16 @@ describe('generic callers (#232)', () => {
     expectTypeOf(acted<User>).returns.toEqualTypeOf<Maybe<User>>()
     expectTypeOf(justs<User>).returns.toEqualTypeOf<Maybe<User>>()
     expectTypeOf(nothings<User>).returns.toEqualTypeOf<Maybe<User>>()
+  })
+
+  it('takes a callback over the Maybe of a constrained T', () => {
+    function observe<T extends number>(
+      x: T | undefined,
+      fn: (x: Maybe<T>) => void,
+    ): Maybe<T> {
+      return act(fn, x)
+    }
+    expectTypeOf(observe<1>).returns.toEqualTypeOf<Maybe<1>>()
   })
 
   it('refuses a callback that does not take the Nothing, over an unresolved T', () => {

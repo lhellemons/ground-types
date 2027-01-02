@@ -44,11 +44,15 @@ type KnownAbsent<V> = 0 extends 1 & V
 export function act<R extends NotAPromise<R>, V>(
   fn: (value: undefined) => R,
   value: V & KnownAbsent<V>,
-): undefined
+): V & undefined
 export function act<R extends NotAPromise<R>, T>(
   fn: (value: NoInfer<T> | undefined) => R,
   value: T | undefined,
 ): Maybe<T>
+export function act<
+  R extends NotAPromise<R>,
+  T extends NonNullable<unknown> | null,
+>(fn: (value: Maybe<T>) => R, value: T | undefined): Maybe<T>
 export function act<R extends NotAPromise<R>, T>(
   fn: (value: Maybe<T>) => R,
   value: Maybe<T>,
@@ -72,8 +76,9 @@ export function act<T, R extends NotAPromise<R>>(
 /**
  * Acts only when the value is a `Just`, receiving it — otherwise the
  * `Nothing` passes through untouched and `fn` never runs, so on a known
- * `Nothing` any `fn` is accepted. See {@link act} for the family's
- * contract, and CONTEXT.md's Act entry.
+ * `Nothing` `fn` may take any parameter type; its return must still not
+ * be a thenable. See {@link act} for the family's contract, and
+ * CONTEXT.md's Act entry.
  *
  * Curryable: supply `value` to apply now, or omit it for a Mapper — decided
  * by arity, never by inspecting the value (see docs/adr/0003-currying.md).
@@ -81,7 +86,7 @@ export function act<T, R extends NotAPromise<R>>(
 export function ifJust<A, R extends NotAPromise<R>, V>(
   fn: (value: A) => R,
   value: V & KnownAbsent<V>,
-): undefined
+): V & undefined
 export function ifJust<A, R extends NotAPromise<R>, T extends A>(
   fn: (value: A) => R,
   value: T | undefined,
@@ -117,7 +122,7 @@ export function ifJust<T, R extends NotAPromise<R>>(
 export function ifNothing<V, R extends NotAPromise<R>>(
   fn: () => R,
   value: V & KnownAbsent<V>,
-): undefined
+): V & undefined
 export function ifNothing<T, R extends NotAPromise<R>>(
   fn: () => R,
   value: T | undefined,

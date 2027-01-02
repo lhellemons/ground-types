@@ -323,6 +323,9 @@ describe('a wide held value (#232)', () => {
 
   it('a default is any unknown, as the free orElse takes', () => {
     expectTypeOf(Maybe.from(wide).orElse(wide).value).toEqualTypeOf<unknown>()
+    expectTypeOf(
+      Maybe.from(wide).fallback(() => null).value,
+    ).toEqualTypeOf<unknown>()
     expectTypeOf(free.orElse(wide, free.maybe(wide))).toEqualTypeOf<unknown>()
   })
 
@@ -416,6 +419,25 @@ describe('a value known to be absent (ADR 0005, wart 12)', () => {
     expectTypeOf(
       free.fromResult(null as unknown as Result<never, TypeError>),
     ).toEqualTypeOf<never>()
+  })
+
+  it('a map of it holds undefined, so what it holds is not taken as present', () => {
+    expectTypeOf(
+      Maybe.from(undefined)
+        .map(() => 123)
+        .unbox(),
+    ).toEqualTypeOf<undefined>()
+    expectTypeOf(
+      Maybe.from(undefined)
+        .andThen(() => 123)
+        .unbox(),
+    ).toEqualTypeOf<undefined>()
+    const mapped = Maybe.from(undefined).map(() => 42)
+    const chained = Maybe.from(undefined).andThen(() => 42)
+    // @ts-expect-error — the mapped Box holds the Nothing
+    mapped.act((n: number) => n.toFixed())
+    // @ts-expect-error — the same through andThen
+    chained.act((n: number) => n.toFixed())
   })
 
   it('so does an explicit undefined type argument', () => {
