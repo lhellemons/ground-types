@@ -1787,7 +1787,11 @@ that returns a `Result` and is lifted had the same hole. The review of the
 
 **Decision: the owner chose to type it, in the free functions and the Boxes
 together.** The error type is `E | ErrorOf<T>`, `T` being what the function
-returns or the promise resolves with. Documenting the limit, and typing it in
+returns or the promise resolves with. It is read off the function or the
+promise, not off the handler: a handler typed `Result<unknown, Handled>`
+widens the value type and would otherwise hide the returned `Error` again. So
+the curried `resultify(mapRejection)` forms hand back a generic function that
+reads it where the promise or Call is supplied. Documenting the limit, and typing it in
 a ticket of its own, were declined. The value type keeps its shape: a lifted
 `Result` stays nested, as before. `tryCatch` without a handler is unchanged,
 since its error type is `Error` already.

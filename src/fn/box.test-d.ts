@@ -289,6 +289,12 @@ describe('the documented limits of the gates', () => {
     const nullary = () => 0
     // @ts-expect-error — the step's return would be discarded
     Fn.from(nullary).compose(parseCount)
+    // @ts-expect-error — nor one that returns undefined
+    Fn.from(nullary).compose(() => undefined)
+    // @ts-expect-error — nor one that returns nothing at all, by the gate alone
+    Fn.from(nullary).compose(null as unknown as (s: string) => never)
+    // @ts-expect-error — the same for a subject that needs two arguments
+    Fn.from(add).compose(null as unknown as (s: string) => never)
   })
 
   it("a step that returns the gate's own message does not open it", () => {
@@ -327,6 +333,40 @@ describe('the documented limits of the gates', () => {
     Fn.from(mixed).apply('a', 1)
     // @ts-expect-error — one member needs its second argument
     Fn.from(mixed).apply('a')
+  })
+
+  it('an optional parameter counts towards that length', () => {
+    const f = null as unknown as
+      ((s: string, radix?: number) => 1) | ((s: string) => 2)
+    // @ts-expect-error — the members declare lists of different lengths
+    Fn.from(f).apply('x')
+    // @ts-expect-error — nor can a step produce its input
+    Fn.from(f).compose(upper)
+  })
+
+  it('a union member that takes any does not widen the others', () => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the case
+    const f = null as unknown as ((x: any) => 1) | ((x: string) => 2)
+    Fn.from(f).compose(upper).apply('a')
+    // @ts-expect-error — one member takes a string
+    Fn.from(f).compose((_: string) => 123)
+    // @ts-expect-error — nor applied
+    Fn.from(f).apply(123)
+  })
+
+  it('a required last parameter is the one argument', () => {
+    const last = (...xs: [...string[], number]) => xs.at(-1)
+    Fn.from(last).apply('a', 'b', 1)
+    Fn.from(last).compose(parseCount).apply('7')
+    // @ts-expect-error — the last argument is a number
+    Fn.from(last).compose(upper)
+  })
+
+  it('from takes a function whose this is undefined', () => {
+    const f = function (this: undefined, x: number) {
+      return x
+    }
+    expectTypeOf(Fn.from(f).apply(1)).toEqualTypeOf<number>()
   })
 
   it('of an overloaded function it sees the last overload only', () => {

@@ -10,7 +10,7 @@ import type { Mapper } from './index.js'
 import { tryCatch } from '../result/index.js'
 import type { NotAGenerator, NotAPromise, Result } from '../result/index.js'
 import type { ErrorOf } from '../result/internal.js'
-import type { ParamsOf } from '../internal/params-of.js'
+import type { OneInput, ParamsOf } from '../internal/params-of.js'
 
 /**
  * The unboxed type, under the capitalised name: `Fn` written in type
@@ -30,10 +30,10 @@ type AnyFn = (...args: never[]) => unknown
  * What `from` takes: an {@link AnyFn} that can be called without a receiver.
  * One that declares a `this` it needs is refused.
  */
-type FreeStandingFn = (this: void, ...args: never[]) => unknown
+type FreeStandingFn = (this: undefined, ...args: never) => unknown
 
 /** The one input a composed step produces for the held function. */
-type InputOf<R extends AnyFn> = ParamsOf<R>[0]
+type InputOf<R extends AnyFn> = OneInput<R>[0]
 
 /**
  * Gates `compose` to a subject that can be called with exactly one argument,
@@ -44,15 +44,13 @@ type InputOf<R extends AnyFn> = ParamsOf<R>[0]
  * exact wording can be pinned by type-level tests, like
  * `NotAResult`/`NotAPromise`.
  */
-export type TakesOneArgument<R extends AnyFn> = [R] extends [
-  (input: never) => unknown,
-]
-  ? [ParamsOf<R>] extends [never]
-    ? 'compose prepends a step, whose return is the only argument the held function gets — the functions in this union share no parameter list; pick one before boxing it'
-    : ParamsOf<R> extends []
-      ? 'compose prepends a step, whose return is the only argument the held function gets — this function takes no argument, so it would be discarded'
+export type TakesOneArgument<R extends AnyFn> = [ParamsOf<R>] extends [never]
+  ? 'compose prepends a step, whose return is the only argument the held function gets — the functions in this union share no parameter list; pick one before boxing it'
+  : ParamsOf<R> extends []
+    ? 'compose prepends a step, whose return is the only argument the held function gets — this function takes no argument, so it would be discarded'
+    : [OneInput<R>] extends [never]
+      ? 'compose prepends a step, whose return is the only argument the held function gets — this function requires more than one; use .pipe to transform its return instead'
       : unknown
-  : 'compose prepends a step, whose return is the only argument the held function gets — this function requires more than one; use .pipe to transform its return instead'
 
 /**
  * Rejects a `tryCatch` subject that can return a thenable, surfacing the
@@ -318,8 +316,8 @@ class FnBox<R extends AnyFn> {
     g9: Mapper<B, C>,
     g10: Mapper<X, B>,
   ): FnBox<Mapper<X, ReturnType<R>>>
-  compose(...gns: AnyFn[]): FnBox<Mapper<unknown, unknown>> {
-    return new FnBox(composeAll(this.#held, ...gns))
+  compose(this: unknown, ...gns: AnyFn[]): unknown {
+    return new FnBox(composeAll((this as FnBox<R>).#held, ...gns))
   }
 
   /**

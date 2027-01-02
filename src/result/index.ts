@@ -235,6 +235,10 @@ export class ThrownError<T = unknown> extends Error {
   }
 }
 
+/* What a function returns, read off the function itself where a `T` beside it
+   may have been inferred from a handler. */
+type ReturnOf<F> = F extends (...args: never) => infer R ? R : never
+
 /**
  * The class shape `catchOnly` and the `tryCatch` list accept beyond a public
  * `abstract new` signature: a function whose `prototype` is an `Error`, which
@@ -433,10 +437,11 @@ export function tryCatch<
   T extends NotAPromise<T> & NotAGenerator<T>,
   Args extends unknown[],
   E extends Error = Error,
+  F = (...args: Args) => T,
 >(
-  fn: (...args: Args) => T,
+  fn: ((...args: Args) => T) & F,
   errorHandler: Mapper<unknown, Result<T, E>>,
-): (...args: Args) => Result<T, E | ErrorOf<T>>
+): (...args: Args) => Result<T, E | ErrorOf<ReturnOf<F>>>
 export function tryCatch<
   T extends NotAPromise<T> & NotAGenerator<T>,
   Args extends unknown[],

@@ -1,9 +1,9 @@
 import { describe, expectTypeOf, it } from 'vitest'
 import { catchOnly, isFailure, tryCatch } from './index.js'
 import type { Result } from './index.js'
-import { resultify as resultifyCall } from '../call/index.js'
+import { abortable, resultify as resultifyCall } from '../call/index.js'
 import type { AsyncCall } from '../call/index.js'
-import { resultify } from '../promise/index.js'
+import { fail, resultify } from '../promise/index.js'
 
 /**
  * Pins how the three lifts type an `Error` that the lifted function returns
@@ -113,5 +113,52 @@ describe('generic wrappers', () => {
     expectTypeOf(wrap(promise, onRaw)).toEqualTypeOf<
       Promise<Result<number | Invalid, Handled | Invalid>>
     >()
+  })
+})
+
+describe('a handler wider than what the function returns', () => {
+  const wide = null as unknown as (reason: unknown) => Result<unknown, Handled>
+
+  it('does not hide the Error', () => {
+    const text = null as unknown as () => string | Invalid
+    const invalid = null as unknown as () => Invalid
+    const promise = null as unknown as Promise<Invalid>
+    type Outcome = Result<unknown, Handled | Invalid>
+    expectTypeOf(tryCatch(text, wide)()).toEqualTypeOf<Outcome>()
+    expectTypeOf(resultify(wide, promise)).toEqualTypeOf<Promise<Outcome>>()
+    expectTypeOf(resultify(wide)(promise)).toEqualTypeOf<Promise<Outcome>>()
+    expectTypeOf(resultifyCall(wide, invalid)()).toEqualTypeOf<
+      Promise<Outcome>
+    >()
+    expectTypeOf(resultifyCall(wide)(invalid)()).toEqualTypeOf<
+      Promise<Outcome>
+    >()
+  })
+})
+
+describe('the other forms', () => {
+  it('a class list with a private constructor', () => {
+    class Sealed extends Error {
+      readonly tag = 'sealed'
+      private constructor() {
+        super()
+      }
+    }
+    expectTypeOf(tryCatch(raw, [Sealed])).toEqualTypeOf<
+      (s: string) => Result<number | Invalid, Sealed | Invalid>
+    >()
+  })
+
+  it('an optional input stays optional through the free lifts', () => {
+    const read = null as unknown as (s?: string) => string | undefined
+    const lifted = resultifyCall(fail, read)
+    void [lifted(), lifted('a'), abortable(read)(), abortable(read)('a')]
+    // @ts-expect-error — a string, or nothing
+    void lifted(1)
+    const required = null as unknown as (s: string) => string
+    // @ts-expect-error — a required input stays required
+    void abortable(required)()
+    // @ts-expect-error — through resultify too
+    void resultifyCall(fail, required)()
   })
 })

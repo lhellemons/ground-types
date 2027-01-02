@@ -33,11 +33,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `Result<number | Invalid, Handled | Invalid>`. A call site typed with the
   handler's error alone no longer compiles. A lift of a function that
   returns no `Error` keeps its type, and so does one of a type that only
-  hides one (`object`, `unknown`) (#234).
-- `call/abortable` and `call/resultify` invoke the Call with no argument when
-  the lifted Call is invoked with none, where they passed `undefined`. Only a
-  function that counts its arguments, or gives a rest parameter to its input,
-  notices. The lifted function's `length` is now 0, where it was 1 (#234).
+  hides one (`object`, `unknown`). The curried `resultify(mapRejection)`
+  forms hand back a generic function, where they handed back a `Mapper`, so
+  that the error type comes from the promise or Call they are given (#234).
+- **Breaking:** `call/abortable` and `call/resultify` invoke the Call with no
+  argument when the lifted Call is invoked with none, where they passed
+  `undefined`. Only a function that counts its arguments, or gives a rest
+  parameter to its input, notices. The lifted function's `length` is now 0,
+  where it was 1 (#234).
+- A Call whose input is optional can be invoked without it after
+  `call/abortable` and `call/resultify`, as before the lift (#234).
 
 ## [0.5.0] - 2026-12-20
 

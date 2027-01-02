@@ -200,7 +200,70 @@ describe('a Call that takes nothing', () => {
   })
 })
 
+describe('invoke and the lifts refuse what the held function refuses', () => {
+  it('a rest input may be left out, and is no undefined', () => {
+    const box = Call.from((...xs: number[]) => xs.map((x) => x.toFixed()))
+    expectTypeOf(box.invoke()).toEqualTypeOf<string[]>()
+    expectTypeOf(box.invoke(1)).toEqualTypeOf<string[]>()
+    // @ts-expect-error — a number, or nothing
+    box.invoke(undefined)
+    // @ts-expect-error — nor once lifted
+    void box.abortable().invoke(undefined)
+  })
+
+  it('an optional input takes no void, lifted or not', () => {
+    const effect: () => void = () => 123
+    const opt = Call.from((s?: string) => s?.toUpperCase())
+    opt.invoke(undefined)
+    void opt.abortable().invoke(undefined)
+    // @ts-expect-error — a void may be anything
+    opt.invoke(effect())
+    // @ts-expect-error — nor once lifted
+    void opt.abortable().invoke(effect())
+    // @ts-expect-error — nor as a Result
+    void opt.resultify(rejected).invoke(effect())
+  })
+
+  it('a union member that takes any does not widen the others', () => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the case
+    const f = null as unknown as ((x: any) => 1) | ((x: string) => 2)
+    expectTypeOf(Call.from(f).invoke('a')).toEqualTypeOf<1 | 2>()
+    // @ts-expect-error — one member takes a string
+    Call.from(f).invoke(123)
+    // @ts-expect-error — nor once lifted
+    void Call.from(f).abortable().invoke(123)
+  })
+
+  it('reads a union of lists and a required last parameter', () => {
+    const read = null as unknown as (...args: [] | [string]) => string
+    Call.from(read).invoke()
+    Call.from(read).invoke('a')
+    // @ts-expect-error — a string, or nothing
+    Call.from(read).invoke(undefined)
+    const last = (...xs: [...string[], number]) => xs.at(-1)
+    Call.from(last).invoke(1)
+    // @ts-expect-error — the last argument is a number
+    Call.from(last).invoke('s')
+    // @ts-expect-error — and is required
+    Call.from(last).invoke()
+  })
+
+  it('takes a function whose this is undefined', () => {
+    const f = function (this: undefined, x: number) {
+      return x
+    }
+    expectTypeOf(Call.from(f).invoke(1)).toEqualTypeOf<number>()
+  })
+})
+
 describe('the documented limits', () => {
+  it('a union whose lists differ by an optional parameter is refused', () => {
+    const f = null as unknown as
+      ((s: string, radix?: number) => 1) | ((s: string) => 2)
+    // @ts-expect-error — the members declare lists of different lengths
+    Call.from(f).invoke('x')
+  })
+
   it('a union of Calls takes an input every member accepts', () => {
     const disjoint = null as unknown as
       ((s: string) => string) | ((n: number) => string)

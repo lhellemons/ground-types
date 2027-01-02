@@ -1,3 +1,4 @@
+import type { WithoutInput } from './lifted.js'
 import type { AbortableCall, Call } from './types.js'
 import { AbortablePromise } from '../promise/index.js'
 import { invokeWith } from './invoke-with.js'
@@ -21,9 +22,10 @@ import { invokeWith } from './invoke-with.js'
  * The lifted Call passes its input on as it was given: invoked with none, it
  * invokes the Call with none.
  */
-export function abortable<O = void, I = void>(
-  call: Call<O, I>,
-): AbortableCall<O, I> {
+export function abortable<O = void, I = void, C = Call<O, I>>(
+  call: Call<O, I> & C,
+): WithoutInput<C, AbortablePromise<O>> & AbortableCall<O, I>
+export function abortable<O, I>(call: Call<O, I>): AbortableCall<O, I> {
   return (...input: [] | [I]) => {
     try {
       return AbortablePromise.of(invokeWith(call, input))

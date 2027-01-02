@@ -763,8 +763,10 @@ pins are in `src/fn/box.test-d.ts` and `src/call/box.test-d.ts`.
 given.** `Call.from(() => user).invoke()` did not compile, since
 `Parameters<R>[0]` is `undefined` for a function without parameters and the
 parameter was required. `invoke` now takes nothing for such a function, an
-optional input when the held Call's is optional, and the input otherwise; a
-lifted Call follows the same rule. It also called the held function with an
+input or nothing when the held Call's is optional, and the input otherwise; a
+lifted Call follows the same rule. What counts as an input is read off the
+whole parameter list: a rest parameter takes an input of its element type
+and no `undefined`, and `(...xs: [...string[], number])` takes a number. It also called the held function with an
 explicit `undefined` when it was given nothing, which a function that counts
 its arguments can tell apart. An absent input now stays absent. The owner
 extended that to the released free lifts `call/abortable` and
@@ -794,7 +796,8 @@ later without breaking a caller.
 distributes over a union, so a Box of `((s: string) => string) | ((n:
 number) => string)` took a string for the number function. The parameter
 list is now the intersection of the members' lists. Members whose lists
-differ in length have none in common, so such a Box cannot be applied or
+differ in length, an optional parameter counted, are read as having none in
+common, so such a Box cannot be applied or
 invoked at all, which is stricter than calling the union directly.
 Refusing every union, harmless ones included, was declined.
 
@@ -804,7 +807,8 @@ way to detect overloads, and refusing them would refuse ordinary functions.
 The way out is an arrow function that makes the one call meant.
 
 **`from` refuses a function that declares the `this` it needs**, on both
-Boxes, since a Box calls what it holds without a receiver. A method that
+Boxes, since a Box calls what it holds without a receiver, its `this` being
+`undefined`. A method that
 uses `this` without declaring it looks like any other function to the types,
 and still compiles; the docblocks advise `bind` or an arrow function. The
 free `tryCatch` still accepts both.

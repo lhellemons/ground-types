@@ -2,6 +2,7 @@ import { curry } from '../fn/index.js'
 import type { CurryableMapper, Mapper } from '../fn/index.js'
 import type { Result } from '../result/index.js'
 import type { ErrorOf } from '../result/internal.js'
+import type { OutputOf, WithoutInput } from './lifted.js'
 import type { AsyncCall, Call } from './types.js'
 import { invokeWith } from './invoke-with.js'
 import { resultify as resultifyPromise } from '../promise/index.js'
@@ -40,13 +41,22 @@ import { resultify as resultifyPromise } from '../promise/index.js'
  * Type parameters are ordered `<O, E, I>`, keeping the two shared with
  * `promise/resultify<O, E>` in position.
  */
+export function resultify<
+  O = void,
+  E extends Error = Error,
+  I = void,
+  C = Call<O, I>,
+>(
+  mapRejection: Mapper<unknown, Result<O, E>>,
+  call: Call<O, I> & C,
+): WithoutInput<C, Promise<Result<O, E | ErrorOf<OutputOf<C>>>>> &
+  AsyncCall<Result<O, E | ErrorOf<OutputOf<C>>>, I>
 export function resultify<O = void, E extends Error = Error, I = void>(
   mapRejection: Mapper<unknown, Result<O, E>>,
-  call: Call<O, I>,
-): AsyncCall<Result<O, E | ErrorOf<O>>, I>
-export function resultify<O = void, E extends Error = Error, I = void>(
-  mapRejection: Mapper<unknown, Result<O, E>>,
-): Mapper<Call<O, I>, AsyncCall<Result<O, E | ErrorOf<O>>, I>>
+): <C extends Call<O, I>>(
+  call: C,
+) => WithoutInput<C, Promise<Result<O, E | ErrorOf<OutputOf<C>>>>> &
+  AsyncCall<Result<O, E | ErrorOf<OutputOf<C>>>, I>
 export function resultify<O = void, E extends Error = Error, I = void>(
   mapRejection: Mapper<unknown, Result<O, E>>,
   ...call: [] | [Call<O, I>]

@@ -31,13 +31,15 @@ import { RejectionError } from './types.js'
  * @see fail
  * @see recoverWith
  */
+export function resultify<O, E extends Error, P = Promise<O>>(
+  mapRejection: Mapper<unknown, Result<O, E>>,
+  promise: Promise<O> & P,
+): Promise<Result<O, E | ErrorOf<Awaited<P>>>>
 export function resultify<O, E extends Error>(
   mapRejection: Mapper<unknown, Result<O, E>>,
-  promise: Promise<O>,
-): Promise<Result<O, E | ErrorOf<O>>>
-export function resultify<O, E extends Error>(
-  mapRejection: Mapper<unknown, Result<O, E>>,
-): Mapper<Promise<O>, Promise<Result<O, E | ErrorOf<O>>>>
+): <P extends Promise<O>>(
+  promise: P,
+) => Promise<Result<O, E | ErrorOf<Awaited<P>>>>
 export function resultify<O, E extends Error>(
   mapRejection: Mapper<unknown, Result<O, E>>,
   ...promise: [] | [Promise<O>]

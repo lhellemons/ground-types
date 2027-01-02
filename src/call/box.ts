@@ -7,12 +7,11 @@
 
 import { abortable, resultify } from './index.js'
 import { invokeWith } from './invoke-with.js'
-import type { AbortableCall, AsyncCall } from './index.js'
 import type { Mapper } from '../fn/index.js'
 import type { AbortablePromise } from '../promise/index.js'
 import type { Result } from '../result/index.js'
 import type { ErrorOf, IsAny } from '../result/internal.js'
-import type { ParamsOf } from '../internal/params-of.js'
+import type { InputArgs } from '../internal/params-of.js'
 
 /**
  * The unboxed type, under the capitalised name: `Call` written in type
@@ -23,41 +22,32 @@ import type { ParamsOf } from '../internal/params-of.js'
 export type Call<O = void, I = void> = import('./index.js').Call<O, I>
 
 /** Any Call at all — the constraint a boxed subject must satisfy. */
-type AnyCall = (input: never) => unknown
+type AnyCall = (...input: never[]) => unknown
 
 /**
  * What `from` takes: an {@link AnyCall} that can be called without a
  * receiver. One that declares a `this` it needs is refused.
  */
-type FreeStandingCall = (this: void, input: never) => unknown
+type FreeStandingCall = (this: undefined, input: never) => unknown
 
 /** The held Call's output, whichever way it settles. */
 type OutputOf<R extends AnyCall> = Awaited<ReturnType<R>>
 
 /**
- * The held Call's input: `void` for a function that takes nothing, and with
- * `void` beside it for one whose input is optional, so that a lifted Call
- * can be invoked without it too.
+ * A lifted Call: it takes what the held Call takes, so an input that may be
+ * left out still may, and one the held Call refuses still is.
  */
-type InputOf<R extends AnyCall> = [ParamsOf<R>] extends [never]
-  ? never
-  : ParamsOf<R> extends []
-    ? void
-    : [] extends ParamsOf<R>
-      ? ParamsOf<R>[0] | void
-      : ParamsOf<R>[0]
+type Lifted<R extends AnyCall, Out> = (...input: InvokeArgs<R>) => Out
 
 /**
  * What `invoke` takes: nothing for a held function that takes nothing, an
- * optional input when the held function's is, and the input otherwise.
+ * input or nothing when its input is optional, and the input otherwise.
+ * `[input: never]`, which no call fits, when the members of a union take
+ * lists of different lengths.
  */
-type InvokeArgs<R extends AnyCall> = [ParamsOf<R>] extends [never]
+type InvokeArgs<R extends AnyCall> = [InputArgs<R>] extends [never]
   ? [input: never]
-  : ParamsOf<R> extends []
-    ? []
-    : [] extends ParamsOf<R>
-      ? [input?: ParamsOf<R>[0]]
-      : [input: ParamsOf<R>[0]]
+  : InputArgs<R>
 
 /**
  * Closes the order that would silently discard an abort handle, surfacing
@@ -77,6 +67,16 @@ export type NotAbortable<R extends AnyCall> =
     : [Extract<ReturnType<R>, AbortablePromise<unknown>>] extends [never]
       ? unknown
       : 'This Call is already abortable — resultify would discard the abort handle; invoke it and lift its promise with promise/resultify instead'
+
+/* The free lifts, typed to hand back the parameter list a member restates:
+   they pass on at most one argument, whatever the list. */
+const liftAbortable = abortable as <O, Args extends unknown[]>(
+  call: Call<O, never>,
+) => (...input: Args) => AbortablePromise<O>
+const liftResult = resultify as <O, E extends Error, Args extends unknown[]>(
+  mapRejection: Mapper<unknown, Result<O, E>>,
+  call: Call<O, never>,
+) => (...input: Args) => Promise<Result<O, E | ErrorOf<O>>>
 
 /**
  * The Call Box: a transient chain builder over a `Call` (see CONTEXT.md's
@@ -103,8 +103,8 @@ class CallBox<R extends AnyCall> {
      checker cannot relate an unresolved `R` to one. Read it into a local
      before calling it: called as a property, it would receive this Box as
      its `this`. */
-  get #call(): Call<OutputOf<R>, InputOf<R>> {
-    return this.#held as unknown as Call<OutputOf<R>, InputOf<R>>
+  get #call(): Call<OutputOf<R>, never> {
+    return this.#held as unknown as Call<OutputOf<R>, never>
   }
 
   /**
@@ -134,8 +134,8 @@ class CallBox<R extends AnyCall> {
    * {@link resultify}, `mapRejection` still runs if the work then fails,
    * and what it returns is discarded.
    */
-  abortable(): CallBox<AbortableCall<OutputOf<R>, InputOf<R>>> {
-    return new CallBox(abortable(this.#call))
+  abortable(): CallBox<Lifted<R, AbortablePromise<OutputOf<R>>>> {
+    return new CallBox(liftAbortable(this.#call))
   }
 
   /**
@@ -154,9 +154,9 @@ class CallBox<R extends AnyCall> {
   resultify<E extends Error = Error>(
     mapRejection: Mapper<unknown, Result<OutputOf<R>, E>> & NotAbortable<R>,
   ): CallBox<
-    AsyncCall<Result<OutputOf<R>, E | ErrorOf<OutputOf<R>>>, InputOf<R>>
+    Lifted<R, Promise<Result<OutputOf<R>, E | ErrorOf<OutputOf<R>>>>>
   > {
-    return new CallBox(resultify(mapRejection, this.#call))
+    return new CallBox(liftResult(mapRejection, this.#call))
   }
 
   /**
@@ -165,7 +165,7 @@ class CallBox<R extends AnyCall> {
    * called with no argument, not with `undefined`.
    */
   invoke(...input: InvokeArgs<R>): ReturnType<R> {
-    return invokeWith(this.#call, input as [] | [InputOf<R>]) as ReturnType<R>
+    return invokeWith(this.#call, input) as ReturnType<R>
   }
 
   /** Terminal: hands back the held Call. */
